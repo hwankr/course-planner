@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import {
   useAcademicEvents,
@@ -9,11 +9,25 @@ import {
   useDeleteAcademicEvent,
 } from '@/hooks/useAcademicEvents';
 import { useToastStore } from '@/stores/toastStore';
-import { Button, PageHeader } from '@/components/ui';
+import { Button, HIT_AREA_44_MOBILE, Notice, PageHeader } from '@/components/ui';
+import { ConfirmDialog } from '@/components/features/PlannerDialog';
+import { useLayoutTwinFocus } from '@/components/features/useLayoutTwinFocus';
 import { cn } from '@/lib/utils';
 import { ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
 import type { AcademicEventCategory, CreateAcademicEventInput } from '@/types';
-import { EventFormDialog, type EventFormData } from './_components/EventFormDialog';
+import {
+  EventFormDialog,
+  findEventFormProblems,
+  type EventDateBadInput,
+  type EventFormData,
+  type EventFormError,
+} from './_components/EventFormDialog';
+import { CategoryFilter, CategoryTag, CATEGORY_LOOK, categoryLabels } from './_components/CalendarCategory';
+
+// v2 학사 일정 (Calendar.dc.html ≥768 · MobileCalendar.dc.html <768).
+// 데스크톱: 머리(제목·설명 + 분류 배지 필터) → 월간 달력 패널 | 선택한 날 · 이번 달 일정 패널.
+// 모바일: 분류 필터 + '오늘' 줄 → 달력 패널(46px 날짜 칸 + 6px 분류 점) → 선택한 날 → 이번 달 일정.
+// 배치는 CSS 로만 바꾼다 — 상태(보는 달 · 선택한 날 · 필터 · 열린 대화상자)는 이 화면 한 곳에 있다.
 
 // Unified display type for both DB events and holidays
 interface CalendarEvent {
@@ -96,32 +110,6 @@ const getSemesterLabel = (year: number, month: number) => {
   return `${year - 1}학년도 2학기`;
 };
 
-const categoryLabels: Record<AcademicEventCategory, string> = {
-  academic: '학사',
-  registration: '수강신청',
-  exam: '시험',
-  holiday: '공휴일',
-  other: '기타',
-};
-
-// 분류는 6px 점으로만 구분한다 (.design-ref/Calendar)
-const categoryDotClass: Record<AcademicEventCategory, string> = {
-  academic: 'bg-primary',
-  registration: 'bg-[#E07B1F]',
-  exam: 'bg-[#7C5CD6]',
-  holiday: 'bg-negative',
-  other: 'bg-placeholder',
-};
-
-function EventDot({ category }: { category: AcademicEventCategory }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={cn('inline-block h-1.5 w-1.5 shrink-0 rounded-full', categoryDotClass[category])}
-    />
-  );
-}
-
 const EMPTY_FORM: EventFormData = {
   title: '',
   description: '',
@@ -131,12 +119,40 @@ const EMPTY_FORM: EventFormData = {
   isHoliday: false,
 };
 
+// 대화상자가 닫힌 뒤 연 버튼을 쓸 수 없을 때(수정·삭제로 일정 행이 접힘 등) 포커스를 돌려줄 대상
+const FOCUS_ADD_ON_DATE = '[data-calendar-focus="add-on-date"]';
+const FOCUS_CREATE = '[data-calendar-focus="create"]';
+const focusDate = (date: Date | null) => (date ? [`[data-calendar-date="${toDateKey(date)}"]`] : []);
+const focusEvent = (id: string) => `[data-calendar-event="${CSS.escape(id)}"]`;
+
+/** 패널: 흰 바탕 · 1px Line · 둥글기 16 (모바일 여백 14/16/4, 데스크톱 20/20/8) */
+const PANEL = 'flex min-w-0 flex-col rounded-2xl border border-line bg-surface';
+const SIDE_PANEL = cn(PANEL, 'px-4 pt-3.5 pb-1 md:px-5 md:pt-5 md:pb-2');
+const SIDE_TITLE = 'm-0 text-[16px] leading-6 font-bold text-ink md:text-[17px] md:tracking-[-0.02em]';
+const EMPTY_ROW =
+  'm-0 flex min-h-11 items-center border-t border-line text-[14px] leading-5 text-ink-2 md:min-h-0 md:py-3.5';
+
 export default function CalendarPage() {
   const today = new Date();
   const [currentDate, setCurrentDate] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
-  const [showEventForm, setShowEventForm] = useState(false);
+  // 열린 일정 폼의 번호 (닫혀 있으면 null) — 열 때마다 새 번호. 늦게 끝난 저장 요청은 자기를 보낸 폼이 아직 열려 있을 때만
+  // 그 폼을 닫거나 오류를 띄운다 (그 사이 닫고 새로 연 폼을 건드리지 않게). 비동기 확인용으로 ref 에도 둔다
+  const [openFormId, setOpenFormId] = useState<number | null>(null);
+  const openFormIdRef = useRef<number | null>(null);
+  const formSeqRef = useRef(0);
+  // 저장 요청을 보낸 폼의 번호 — 그 폼에서만 '저장 중...' 으로 단추를 막는다
+  const [savingFormId, setSavingFormId] = useState<number | null>(null);
+  // 대화상자를 연 곳 — 닫힌 뒤 연 조작을 쓸 수 없을 때(이름이 바뀜 · 배치가 바뀜 · 일정 행이 접힘) 같은 진입점으로 포커스를 돌리려고.
+  // cell: 달력 날짜 칸 · side: 오른쪽 '이 날에 추가' · create: '일정 추가' · edit: 일정 행의 '수정'
+  const [formOrigin, setFormOrigin] = useState<{ kind: 'cell' | 'side' | 'create' | 'edit'; date: Date | null }>({
+    kind: 'side',
+    date: null,
+  });
+  // 폼 안 알림 — 입력 문제(칸) 또는 저장 실패
+  const [formError, setFormError] = useState<EventFormError | null>(null);
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<CalendarEvent | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<AcademicEventCategory | 'all'>('all');
   const [selectedDate, setSelectedDate] = useState<Date | null>(
     () => new Date(today.getFullYear(), today.getMonth(), today.getDate())
@@ -145,6 +161,8 @@ export default function CalendarPage() {
 
   const { isAdmin } = useAuth();
   const addToast = useToastStore((state) => state.addToast);
+  // 모바일 줄 · 데스크톱 달력 머리에 따로 놓인 '오늘' 사이로 폭 전환 때 포커스를 옮긴다
+  useLayoutTwinFocus();
 
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
@@ -212,7 +230,7 @@ export default function CalendarPage() {
     return map;
   }, [allEvents]);
 
-  // 앞뒤 달의 날짜로 주를 채운다 (흐린 숫자)
+  // 앞뒤 달의 날짜로 주를 채운다 (Fill 면 + Ink 2 숫자)
   const calendarCells = useMemo((): CalendarCell[] => {
     const daysInMonth = getDaysInMonth(year, month);
     const firstDay = getFirstDayOfMonth(year, month);
@@ -257,11 +275,23 @@ export default function CalendarPage() {
     setSelectedDate(new Date(today.getFullYear(), today.getMonth(), today.getDate()));
   };
 
-  const handleAddOnDate = (date: Date) => {
+  const openEventForm = () => {
+    formSeqRef.current += 1;
+    openFormIdRef.current = formSeqRef.current;
+    setOpenFormId(formSeqRef.current);
+    setFormError(null);
+  };
+  const closeEventForm = () => {
+    openFormIdRef.current = null;
+    setOpenFormId(null);
+  };
+
+  const handleAddOnDate = (date: Date, from: 'cell' | 'side') => {
     if (!isAdmin) return;
     setFormData({ ...EMPTY_FORM, startDate: toDateKey(date) });
     setEditingEvent(null);
-    setShowEventForm(true);
+    setFormOrigin({ kind: from, date });
+    openEventForm();
   };
 
   const clearSelectedDate = () => {
@@ -282,7 +312,7 @@ export default function CalendarPage() {
     setSelectedDate(date);
     // 관리자: 일정 유무와 무관하게 그 날짜로 추가 폼을 바로 연다
     if (isAdmin) {
-      handleAddOnDate(date);
+      handleAddOnDate(date, 'cell');
     }
   };
 
@@ -302,7 +332,8 @@ export default function CalendarPage() {
   const handleCreateEvent = () => {
     setFormData(EMPTY_FORM);
     setEditingEvent(null);
-    setShowEventForm(true);
+    setFormOrigin({ kind: 'create', date: null });
+    openEventForm();
   };
 
   const handleEditEvent = (event: CalendarEvent) => {
@@ -316,27 +347,48 @@ export default function CalendarPage() {
       isHoliday: event.isHoliday || false,
     });
     setEditingEvent(event);
-    setShowEventForm(true);
+    setFormOrigin({ kind: 'edit', date: selectedDate });
+    openEventForm();
     setSelectedEventId(null);
   };
 
+  // 삭제는 확인 대화상자를 거친다 (예전 window.confirm 과 같은 조건 — 관리자의 일반 일정).
+  // 요청이 끝났을 때 그 사이 다른 일정의 확인창이 열려 있으면 그 창과 펼친 행은 건드리지 않는다.
   const handleDeleteEvent = async (id: string) => {
-    if (!confirm('이 일정을 삭제하시겠습니까?')) return;
     try {
       await deleteMutation.mutateAsync(id);
       addToast({ type: 'success', message: '일정이 삭제되었습니다.' });
-      setSelectedEventId(null);
+      setSelectedEventId((prev) => (prev === id ? null : prev));
     } catch {
       addToast({ type: 'warning', message: '일정 삭제에 실패했습니다.' });
+    } finally {
+      setDeleteTarget((prev) => (prev?._id === id ? null : prev));
     }
   };
 
+  // 입력을 고치기 시작하면 이전 알림이 지금의 문제를 말하지 않게 된다: 저장 실패는 바로 지우고(editing), 칸 문제는 그 칸의 문제가
+  // 실제로 풀렸을 때만 지운다 — 날짜 칸의 덜 입력(badInput)도 문제로 본다(다른 칸을 고쳤다고 지우지 않는다).
+  // 같은 칸에 문제가 남았는데 종류가 바뀌었으면(예: 빈 시작일 → 덜 입력한 시작일) 안내를 지금의 문제로 바꾼다
+  const recheckFormError = (data: EventFormData, badInput: EventDateBadInput, editing: boolean) =>
+    setFormError((prev) => {
+      if (!prev?.field) return editing ? null : prev;
+      const current = findEventFormProblems(data, badInput).find((problem) => problem.field === prev.field);
+      return !current ? null : current.message === prev.message ? prev : current;
+    });
+  const handleFormChange = (next: EventFormData, badInput: EventDateBadInput) => {
+    setFormData(next);
+    recheckFormError(next, badInput, true);
+  };
+
+  // 실패 · 검증 메시지는 대화상자 안에 둔다 (토스트는 가림막 뒤에 가린다). 입력 값과 대화상자는 그대로 — 다시 시도할 수 있다.
+  // 입력 검사는 대화상자가 먼저 한다(통과해야 여기로 온다). 여기서는 같은 규칙으로 한 번 더 막기만 한다
   const handleSubmitEvent = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.title.trim() || !formData.startDate) {
-      addToast({ type: 'warning', message: '제목과 시작일은 필수입니다.' });
-      return;
-    }
+    const [problem] = findEventFormProblems(formData);
+    setFormError(problem ?? null);
+    if (problem) return;
+    const formId = openFormIdRef.current;
+    const isSameFormOpen = () => formId !== null && openFormIdRef.current === formId;
 
     const input: CreateAcademicEventInput = {
       title: formData.title.trim(),
@@ -347,6 +399,7 @@ export default function CalendarPage() {
       isHoliday: formData.isHoliday,
     };
 
+    setSavingFormId(formId);
     try {
       if (editingEvent) {
         await updateMutation.mutateAsync({ id: editingEvent._id, data: input });
@@ -355,121 +408,123 @@ export default function CalendarPage() {
         await createMutation.mutateAsync(input);
         addToast({ type: 'success', message: '일정이 추가되었습니다.' });
       }
-      setShowEventForm(false);
+      if (isSameFormOpen()) closeEventForm();
     } catch {
-      addToast({ type: 'warning', message: '일정 저장에 실패했습니다.' });
+      // 보낸 폼이 이미 닫혔으면(취소 뒤 늦은 실패) 열려 있는 다른 폼 대신 토스트로 알린다
+      if (isSameFormOpen()) setFormError({ message: '일정 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.' });
+      else addToast({ type: 'warning', message: '일정 저장에 실패했습니다.' });
+    } finally {
+      setSavingFormId((prev) => (prev === formId ? null : prev));
     }
   };
 
   const toggleCategory = (cat: AcademicEventCategory) => {
     setSelectedCategory((prev) => (prev === cat ? 'all' : cat));
   };
+  const selectCategory = (value: AcademicEventCategory | 'all') =>
+    value === 'all' ? setSelectedCategory('all') : toggleCategory(value);
+
+  const monthTitle = `${year}년 ${month + 1}월`;
+  const navButton =
+    'inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-[10px] text-ink hover:bg-fill md:h-[38px] md:w-[38px] md:border md:border-line-strong md:bg-surface';
 
   return (
-    <div>
-      <PageHeader
-        title="학사 일정"
-        description={`${getSemesterLabel(year, month)} · 날짜를 누르면 그날의 일정을 볼 수 있어요`}
-        actions={
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            {/* 범례 겸 분류 필터: '전체' 또는 분류를 누르면 해당 분류만, 다시 누르면 전체 */}
-            <div role="group" aria-label="분류 필터" className="flex flex-wrap items-center gap-x-4">
-              <button
-                type="button"
-                onClick={() => setSelectedCategory('all')}
-                aria-pressed={selectedCategory === 'all'}
+    <div className="flex flex-col gap-3 md:gap-5">
+      {/* 머리: 데스크톱은 제목 · 설명 | 분류 배지(필터) · 일정 추가, 모바일은 분류 필터 가로 스크롤 줄 + 일정 추가 · 오늘.
+          필터와 '일정 추가'는 두 배치가 같은 요소 — 폭이 바뀌어도 포커스 · 선택이 그대로 남는다 */}
+      <div className="flex flex-col md:flex-row md:flex-wrap md:items-end md:justify-between md:gap-4">
+        <PageHeader
+          title="학사 일정"
+          description={`${getSemesterLabel(year, month)} · 날짜를 누르면 그날의 일정을 볼 수 있어요`}
+          className="pb-0 max-md:hidden"
+        />
+        <div className="flex flex-wrap items-center gap-x-2 md:gap-1.5">
+          <CategoryFilter
+            selected={selectedCategory}
+            onSelect={selectCategory}
+            scroll
+            className="min-w-0 max-md:flex-[1_1_240px]"
+          />
+          {/* 데스크톱에서 이 묶음은 '일정 추가'(관리자)만 보인다 — 없으면 묶음째 숨겨 필터 옆 여백(6+6)이 생기지 않게 */}
+          <div className={cn('ml-auto flex shrink-0 items-center gap-2 md:ml-1.5', !isAdmin && 'md:hidden')}>
+            {isAdmin && (
+              <Button
+                onClick={handleCreateEvent}
+                data-calendar-focus="create"
+                // 데스크톱 40px 주 버튼 · 모바일은 셸 상단바 '오늘'과 같은 32px(xs) 모양에 조작 영역 44
                 className={cn(
-                  'inline-flex h-11 items-center text-[13px] transition-colors duration-150 ease-out',
-                  selectedCategory === 'all' ? 'font-semibold text-ink' : 'font-medium text-ink-2 hover:text-ink'
+                  'max-md:my-1.5 max-md:h-8 max-md:min-w-11 max-md:rounded-[9px] max-md:px-3 max-md:text-[13px]',
+                  HIT_AREA_44_MOBILE
                 )}
               >
-                전체
-              </button>
-              {(Object.keys(categoryLabels) as AcademicEventCategory[]).map((cat) => {
-                const active = selectedCategory === cat;
-                const dimmed = selectedCategory !== 'all' && !active;
-                return (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => toggleCategory(cat)}
-                    aria-pressed={active}
-                    className={cn(
-                      'inline-flex h-11 items-center gap-1.5 text-[13px] transition-colors duration-150 ease-out',
-                      active ? 'font-semibold text-ink' : 'font-medium text-ink-2 hover:text-ink',
-                      dimmed && 'opacity-50 hover:opacity-100'
-                    )}
-                  >
-                    <EventDot category={cat} />
-                    {categoryLabels[cat]}
-                  </button>
-                );
-              })}
-            </div>
-            {isAdmin && (
-              <Button onClick={handleCreateEvent}>
-                <Plus className="h-4 w-4" aria-hidden="true" />
+                <Plus className="h-3.5 w-3.5 md:h-4 md:w-4" aria-hidden="true" />
                 일정 추가
               </Button>
             )}
+            {/* 모바일: 셸 상단바에 화면 버튼 자리가 없어 '오늘'을 분류 필터 줄 오른쪽에 둔다 (데스크톱은 달력 머리) */}
+            <Button variant="outline" size="xs" onClick={goToToday} data-layout-twin="calendar-today" className="md:hidden">
+              오늘
+            </Button>
           </div>
-        }
-      />
+        </div>
+      </div>
 
       {isError && (
-        <div role="alert" className="flex flex-wrap items-center gap-3 border-t border-line-2 py-4">
-          <p className="m-0 text-[14px] text-negative">일정을 불러오지 못했습니다</p>
-          <Button variant="textPrimary" onClick={() => refetch()} disabled={isFetching}>
+        <Notice tone="negative" role="alert" className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
+          <span>일정을 불러오지 못했습니다</span>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => refetch()}
+            disabled={isFetching}
+            className="max-md:h-11"
+          >
             {isFetching ? '다시 불러오는 중...' : '다시 시도'}
           </Button>
-        </div>
+        </Notice>
       )}
 
-      <div className="border-t border-line-2 xl:flex xl:items-start">
-        <section aria-label="월간 달력" className="flex min-w-0 flex-1 flex-col gap-4 pt-6 xl:pr-10">
+      <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-start md:gap-5">
+        {/* 월간 달력 */}
+        <section
+          aria-label="월간 달력"
+          // 좁은 폭(<390)에서도 날짜 버튼 7개가 모두 폭 44 이상이 되게: 360–389 는 칸 사이 1px, 360 미만은 패널을 화면 쪽으로
+          // 8px 씩 넓히고(셸 여백 12 → 4) 안쪽 여백 · 칸 사이를 0 으로 (390 이상은 그대로)
+          className={cn(
+            PANEL,
+            'px-2 pt-1.5 pb-2.5 max-[360px]:-mx-2 max-[360px]:px-0 md:flex-[999_1_560px] md:gap-4 md:p-5'
+          )}
+        >
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => navigateMonth('prev')}
-                aria-label="이전 달"
-                className="inline-flex h-11 w-11 items-center justify-center rounded-[8px] text-ink transition-colors duration-150 hover:bg-fill md:h-9 md:w-9"
-              >
-                <ChevronLeft className="h-[18px] w-[18px]" aria-hidden="true" />
+            <div className="flex items-center gap-1 max-md:w-full max-md:justify-between">
+              <button type="button" onClick={() => navigateMonth('prev')} aria-label="이전 달" className={navButton}>
+                <ChevronLeft className="h-5 w-5 md:h-[18px] md:w-[18px]" aria-hidden="true" />
               </button>
-              <h2 className="m-0 min-w-[132px] text-center text-[20px] leading-7 font-bold tracking-[-0.02em] tabular-nums text-ink">
-                {year}년 {month + 1}월
+              <h2 className="m-0 text-[17px] leading-6 font-bold tracking-[-0.02em] whitespace-nowrap text-ink md:min-w-32 md:text-center md:text-[20px] md:leading-7">
+                {monthTitle}
               </h2>
-              <button
-                type="button"
-                onClick={() => navigateMonth('next')}
-                aria-label="다음 달"
-                className="inline-flex h-11 w-11 items-center justify-center rounded-[8px] text-ink transition-colors duration-150 hover:bg-fill md:h-9 md:w-9"
-              >
-                <ChevronRight className="h-[18px] w-[18px]" aria-hidden="true" />
+              <button type="button" onClick={() => navigateMonth('next')} aria-label="다음 달" className={navButton}>
+                <ChevronRight className="h-5 w-5 md:h-[18px] md:w-[18px]" aria-hidden="true" />
               </button>
             </div>
-            <button
-              type="button"
-              onClick={goToToday}
-              className="h-11 rounded-[8px] px-2.5 text-[14px] font-semibold text-ink transition-colors duration-150 hover:text-primary md:h-9"
-            >
+            <Button variant="outline" onClick={goToToday} data-layout-twin="calendar-today" className="max-md:hidden">
               오늘
-            </button>
+            </Button>
           </div>
 
           <div
-            aria-label={`${year}년 ${month + 1}월 달력`}
+            role="group"
+            aria-label={`${monthTitle} 달력`}
             aria-busy={isLoading || undefined}
-            className="grid grid-cols-7 border-b border-line"
+            className="grid grid-cols-7 gap-0.5 max-[390px]:gap-px max-[360px]:gap-0 md:gap-px md:overflow-hidden md:rounded-[12px] md:border md:border-line md:bg-line"
           >
             {DAY_NAMES.map((day, i) => (
               <span
                 key={day}
                 aria-hidden="true"
                 className={cn(
-                  'flex h-8 items-center justify-center px-2 text-[12px] font-semibold md:justify-start',
-                  i === 0 ? 'text-negative' : 'text-ink-2'
+                  'flex h-6 items-center justify-center text-[12px] font-bold md:h-[34px] md:justify-start md:bg-fill md:px-2.5',
+                  i === 0 ? 'text-negative-strong' : i === 6 ? 'text-accent-hover' : 'text-ink-2'
                 )}
               >
                 {day}
@@ -479,43 +534,74 @@ export default function CalendarPage() {
               const { date, inMonth } = cell;
               const dateStr = toDateKey(date);
               const dayEvents = inMonth ? eventsByDate.get(dateStr) || [] : [];
+              // 이름의 일정 수는 그날 목록(장기 일정의 중간 날짜 포함)과 같은 수. 다른 달 칸은 이번 달 자료만 있어 0
+              const eventCount = inMonth ? getEventsOnDate(date).length : 0;
               const isToday = isSameDay(date, today);
               const isSelected = !!selectedDate && isSameDay(date, selectedDate);
               const isHoliday = dayEvents.some((e) => e.isHoliday);
-              const isSunday = date.getDay() === 0;
+              const dow = date.getDay();
 
-              // 셀은 div, 날짜 숫자가 버튼(::before로 셀 전체를 덮어 클릭 영역 유지), 일정 제목은 그 위의 개별 버튼
+              // 칸은 div, 날짜 버튼이 그 안에 있다. 모바일은 버튼 자체가 칸 전체(48×46, 숫자 원 + 분류 점)라 조작 영역이
+              // 자기 상자 안에서 44px 을 넘는다. 데스크톱은 버튼이 숫자 원이고 ::before 로 칸을 덮어 칸 어디를 눌러도 선택되며,
+              // 일정 제목은 그 위(z-1)의 개별 버튼
               return (
                 <div
                   key={dateStr}
                   className={cn(
-                    'relative flex min-h-[56px] min-w-0 flex-col items-center gap-1 border-t border-line p-1 transition-colors duration-150 ease-out md:min-h-24 md:items-start md:p-2',
-                    isSelected ? 'bg-fill' : 'hover:bg-fill/60'
+                    'relative flex h-[46px] min-w-0 flex-col rounded-[10px]',
+                    'md:h-auto md:min-h-[clamp(96px,6.6vw,176px)] md:gap-1 md:rounded-none md:p-[7px]',
+                    isSelected && 'bg-accent/[0.14] md:shadow-[inset_0_0_0_2px_var(--color-accent)]',
+                    inMonth ? 'md:bg-surface' : 'md:bg-fill'
                   )}
                 >
                   <button
                     type="button"
                     onClick={() => handleCellClick(cell)}
-                    aria-label={`${date.getFullYear()}년 ${date.getMonth() + 1}월 ${date.getDate()}일, 일정 ${dayEvents.length}개`}
+                    aria-label={`${date.getFullYear()}년 ${date.getMonth() + 1}월 ${date.getDate()}일, 일정 ${eventCount}개${isToday ? ', 오늘' : ''}`}
                     aria-pressed={isSelected}
                     aria-current={isToday ? 'date' : undefined}
+                    data-calendar-date={dateStr}
+                    // 대화상자 포커스 복귀가 같은 날짜 버튼인지 가리는 표식 — 저장으로 이름의 일정 수가 바뀌어도 같은 조작
+                    data-focus-role="calendar-date"
+                    data-focus-slot={dateStr}
                     className={cn(
-                      'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold tabular-nums',
-                      'before:absolute before:inset-0 focus-visible:outline-none focus-visible:before:outline-2 focus-visible:before:-outline-offset-2 focus-visible:before:outline-primary',
-                      isToday
-                        ? 'bg-primary text-white'
-                        : !inMonth
-                        ? 'text-[#C9CFD9]'
-                        : isHoliday || isSunday
-                        ? 'text-negative'
-                        : 'text-ink'
+                      'flex h-full w-full min-w-0 cursor-pointer flex-col items-center justify-center gap-[3px] rounded-[10px]',
+                      'md:h-auto md:w-auto md:self-start md:rounded-full md:before:absolute md:before:inset-0',
+                      'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent',
+                      'md:focus-visible:outline-none md:focus-visible:before:outline-2 md:focus-visible:before:-outline-offset-2 md:focus-visible:before:outline-accent'
                     )}
                   >
-                    {date.getDate()}
+                    <span
+                      data-calendar-day-number
+                      className={cn(
+                        'inline-flex h-7 min-w-7 items-center justify-center rounded-full px-1 text-[14px] font-semibold',
+                        'md:h-[26px] md:min-w-[26px] md:text-[13px] md:font-bold',
+                        isToday
+                          ? 'bg-accent text-white'
+                          : !inMonth
+                          ? 'text-ink-2'
+                          : isHoliday || dow === 0
+                          ? 'text-negative-strong'
+                          : dow === 6
+                          ? 'text-accent-hover'
+                          : 'text-ink'
+                      )}
+                    >
+                      {date.getDate()}
+                    </span>
+                    {/* 모바일: 6px 분류 점 (최대 3개) */}
+                    <span aria-hidden="true" className="flex h-1.5 gap-[3px] md:hidden">
+                      {dayEvents.slice(0, 3).map((event, i) => (
+                        <span
+                          key={`m-${event._id}-${i}`}
+                          className={cn('h-1.5 w-1.5 rounded-[2px]', CATEGORY_LOOK[event.category].solid)}
+                        />
+                      ))}
+                    </span>
                   </button>
 
-                  {/* Desktop: 6px 점 + 12px 한 줄 제목 */}
-                  <div className="hidden w-full min-w-0 flex-col gap-1 md:flex">
+                  {/* 데스크톱: 분류 면 + 글자 한 줄 일정 2개, 넘치면 +N */}
+                  <div className="hidden min-w-0 flex-col gap-1 md:flex">
                     {dayEvents.slice(0, 2).map((event, i) => {
                       const start = new Date(event.startDate);
                       const end = event.endDate ? new Date(event.endDate) : start;
@@ -535,116 +621,117 @@ export default function CalendarPage() {
                           onClick={() => handleCellEventClick(date, event)}
                           aria-label={`${event.title} 상세 보기`}
                           title={event.title}
-                          className="relative z-[1] flex max-w-full items-center gap-[5px] text-left text-[12px] leading-4 text-ink transition-colors duration-150 ease-out hover:text-primary"
+                          className={cn(
+                            'relative z-[1] block w-full min-w-0 cursor-pointer truncate rounded-[5px] px-1.5 py-0.5 text-left text-[12px] leading-4 font-semibold hover:brightness-[.95]',
+                            CATEGORY_LOOK[event.category].tint,
+                            CATEGORY_LOOK[event.category].ink
+                          )}
                         >
-                          <EventDot category={event.category} />
-                          <span className="min-w-0 truncate">{label}</span>
+                          {label}
                         </button>
                       );
                     })}
                     {dayEvents.length > 2 && (
-                      <span className="text-[12px] leading-4 text-ink-2">+{dayEvents.length - 2}</span>
+                      <span className="px-1.5 text-[12px] leading-4 font-semibold text-ink-2">+{dayEvents.length - 2}</span>
                     )}
                   </div>
-
-                  {/* Mobile: 점만 */}
-                  {dayEvents.length > 0 && (
-                    <span aria-hidden="true" className="flex items-center gap-[3px] md:hidden">
-                      {dayEvents.slice(0, 3).map((event, i) => (
-                        <EventDot key={`m-${event._id}-${i}`} category={event.category} />
-                      ))}
-                    </span>
-                  )}
                 </div>
               );
             })}
           </div>
         </section>
 
-        {/* 모바일 섹션 구분 띠 */}
-        <div aria-hidden="true" className="-mx-5 mt-6 h-2.5 bg-fill md:hidden" />
-
         <aside
           aria-label="선택한 날과 이번 달 일정"
-          className="flex min-w-0 flex-col gap-8 pt-2 md:mt-8 md:border-t md:border-line-2 md:pt-6 xl:mt-0 xl:w-[340px] xl:shrink-0 xl:border-t-0 xl:border-l xl:border-line xl:pl-8"
+          className="flex min-w-0 flex-col gap-3 md:max-w-[400px] md:flex-[1_1_clamp(300px,24%,400px)] md:gap-5"
         >
-          <section aria-labelledby="selected-day-title" className="flex flex-col">
-            <div className="flex min-h-12 items-center justify-between gap-3 md:min-h-0">
-              <h2 id="selected-day-title" className="m-0 text-[16px] leading-6 font-bold text-ink">
+          {/* 선택한 날 */}
+          <section aria-labelledby="selected-day-title" className={SIDE_PANEL}>
+            <div className="flex items-center justify-between gap-3 pb-2.5 md:pb-3">
+              <h2 id="selected-day-title" className={SIDE_TITLE}>
                 {selectedDate
                   ? `${selectedDate.getMonth() + 1}월 ${selectedDate.getDate()}일 (${DAY_NAMES[selectedDate.getDay()]})`
                   : '날짜를 선택하세요'}
               </h2>
               {selectedDate && (
-                <div className="-mr-2 flex items-center">
+                <div className="-my-2.5 -mr-2.5 flex items-center md:-my-1.5 md:-mr-2">
                   {isAdmin && (
-                    <button
-                      type="button"
-                      onClick={() => handleAddOnDate(selectedDate)}
-                      className="h-11 px-2 text-[13px] font-semibold text-primary transition-colors duration-150 hover:text-primary-hover md:h-8"
+                    <Button
+                      variant="textPrimary"
+                      size="sm"
+                      onClick={() => handleAddOnDate(selectedDate, 'side')}
+                      data-calendar-focus="add-on-date"
+                      className="px-2.5 text-[13px] max-md:h-11"
                     >
                       이 날에 추가
-                    </button>
+                    </Button>
                   )}
-                  <button
-                    type="button"
+                  <Button
+                    variant="text"
+                    size="icon"
                     onClick={clearSelectedDate}
                     aria-label="날짜 선택 해제"
-                    className="inline-flex h-11 w-11 items-center justify-center text-ink-2 transition-colors duration-150 hover:text-ink md:h-8 md:w-8"
+                    className="h-11 w-11 text-ink-2 hover:text-ink md:h-9 md:w-9"
                   >
                     <X className="h-4 w-4" aria-hidden="true" />
-                  </button>
+                  </Button>
                 </div>
               )}
             </div>
             {!selectedDate ? (
-              <p className="m-0 border-b border-line py-3.5 text-[14px] leading-5 text-ink-2">
-                달력에서 날짜를 누르면 그날의 일정이 보여요.
-              </p>
+              <p className={EMPTY_ROW}>달력에서 날짜를 누르면 그날의 일정이 보여요.</p>
             ) : isLoading ? (
-              <div className="border-b border-line py-3.5">
+              <div className="flex min-h-11 items-center border-t border-line md:min-h-0 md:py-3.5">
                 <div className="h-5 w-2/3 animate-pulse rounded-[4px] bg-fill" />
               </div>
             ) : isError && !data ? null : selectedDayEvents.length === 0 ? (
-              <p className="m-0 border-b border-line py-3.5 text-[14px] leading-5 text-ink-2">
-                이 날의 일정이 없습니다.
-              </p>
+              <p className={EMPTY_ROW}>이 날의 일정이 없습니다.</p>
             ) : (
               <ul className="m-0 list-none p-0">
                 {selectedDayEvents.map((event, i) => {
                   const expanded = selectedEventId === event._id;
                   const canManage = isAdmin && !event.isSystemHoliday;
                   return (
-                    <li key={`sel-${event._id}-${i}`} className="border-b border-line">
+                    <li key={`sel-${event._id}-${i}`} className="border-t border-line">
                       <button
                         type="button"
                         onClick={() => setSelectedEventId(expanded ? null : event._id)}
                         aria-expanded={expanded}
-                        className="flex min-w-0 w-full flex-col gap-1 py-3.5 text-left"
+                        data-calendar-event={event._id}
+                        title={event.title}
+                        className="flex min-h-[52px] w-full min-w-0 cursor-pointer items-center gap-2.5 py-2 text-left md:min-h-0 md:flex-col md:items-start md:gap-1.5 md:py-3.5"
                       >
-                        <span className="min-w-0 break-words [overflow-wrap:anywhere] text-[15px] leading-5 font-medium text-ink">{event.title}</span>
-                        <span className="inline-flex items-center gap-[5px] text-[12px] leading-4 text-ink-2">
-                          <EventDot category={event.category} />
-                          {categoryLabels[event.category]} · {formatDateRange(event.startDate, event.endDate)}
+                        <CategoryTag category={event.category} />
+                        <span
+                          className={cn(
+                            'min-w-0 flex-1 text-[15px] leading-5 font-semibold text-ink md:flex-none md:leading-[21px] md:[overflow-wrap:anywhere]',
+                            expanded ? '[overflow-wrap:anywhere]' : 'max-md:truncate'
+                          )}
+                        >
+                          {event.title}
+                        </span>
+                        <span className="shrink-0 text-[12px] text-ink-2 md:text-[13px] md:leading-[18px]">
+                          {formatDateRange(event.startDate, event.endDate)}
                           {event.isHoliday && event.category !== 'holiday' && ' · 공휴일'}
                         </span>
                       </button>
                       {expanded && (event.description || canManage) && (
-                        <div className="flex min-w-0 flex-col gap-2 pb-3.5 [overflow-wrap:anywhere]">
+                        <div className="flex min-w-0 flex-col gap-2 pb-3 [overflow-wrap:anywhere] md:-mt-1.5 md:pb-3.5">
                           {event.description && (
-                            <p className="m-0 min-w-0 break-words text-[14px] leading-5 whitespace-pre-line text-ink-2">
+                            <p className="m-0 min-w-0 text-[14px] leading-5 whitespace-pre-line text-ink-2">
                               {event.description}
                             </p>
                           )}
                           {canManage && (
-                            <div className="-ml-2.5 flex items-center gap-1">
-                              <Button variant="text" size="sm" onClick={() => handleEditEvent(event)}>
+                            <div className="-ml-3 flex items-center gap-1">
+                              <Button variant="text" size="sm" onClick={() => handleEditEvent(event)} className="max-md:h-11">
                                 수정
                               </Button>
                               <Button
                                 variant="textDanger"
                                 size="sm"
-                                onClick={() => handleDeleteEvent(event._id)}
+                                onClick={() => setDeleteTarget(event)}
+                                className="max-md:h-11"
                               >
                                 삭제
                               </Button>
@@ -659,39 +746,40 @@ export default function CalendarPage() {
             )}
           </section>
 
-          <section aria-labelledby="month-events-title" className="flex flex-col">
-            <h2 id="month-events-title" className="m-0 flex min-h-12 items-center text-[16px] leading-6 font-bold text-ink md:min-h-0">
+          {/* 이번 달 일정 */}
+          <section aria-labelledby="month-events-title" className={SIDE_PANEL}>
+            <h2 id="month-events-title" className={cn(SIDE_TITLE, 'pb-2.5 md:pb-3')}>
               이번 달 일정
             </h2>
             {isLoading ? (
               <div className="flex flex-col">
                 {Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="flex min-h-[52px] items-center gap-3 border-b border-line py-1.5">
+                  <div key={i} className="flex min-h-[52px] items-center gap-3 border-t border-line md:min-h-[60px]">
                     <div className="h-4 w-[72px] animate-pulse rounded-[4px] bg-fill" />
                     <div className="h-4 flex-1 animate-pulse rounded-[4px] bg-fill" />
                   </div>
                 ))}
               </div>
             ) : isError && !data ? null : sortedEvents.length === 0 ? (
-              <p className="m-0 py-3.5 text-[14px] leading-5 text-ink-2">등록된 일정이 없습니다.</p>
+              <p className={EMPTY_ROW}>등록된 일정이 없습니다.</p>
             ) : (
               <ul className="m-0 list-none p-0">
                 {sortedEvents.map((event) => (
-                  <li key={event._id}>
+                  <li key={event._id} className="md:-mx-2">
                     <button
                       type="button"
                       onClick={() => handleMonthEventClick(event)}
-                      className="flex min-h-[52px] w-full items-center gap-3 border-b border-line py-1.5 text-left transition-colors duration-150 hover:bg-fill/60"
+                      title={event.title}
+                      className="flex min-h-[52px] w-full min-w-0 cursor-pointer items-center gap-2.5 border-t border-line text-left md:min-h-[60px] md:gap-3 md:p-2 md:hover:bg-fill"
                     >
-                      <span className="w-[92px] shrink-0 text-[13px] leading-[18px] tabular-nums text-ink-2">
+                      <span className="shrink-0 text-[12px] text-ink-2 max-md:order-3 md:w-[88px] md:text-[13px] md:leading-[18px] md:font-semibold">
                         {formatDateRange(event.startDate, event.endDate)}
                       </span>
-                      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <span className="min-w-0 break-words [overflow-wrap:anywhere] text-[15px] leading-5 font-medium text-ink">{event.title}</span>
-                        <span className="inline-flex items-center gap-[5px] text-[12px] leading-4 text-ink-2">
-                          <EventDot category={event.category} />
-                          {categoryLabels[event.category]}
+                      <span className="flex min-w-0 flex-1 max-md:contents md:flex-col md:items-start md:gap-1">
+                        <span className="min-w-0 flex-1 truncate text-[15px] leading-5 font-semibold text-ink max-md:order-2 md:flex-none md:whitespace-normal md:[overflow-wrap:anywhere]">
+                          {event.title}
                         </span>
+                        <CategoryTag category={event.category} compactDesktop className="max-md:order-1" />
                       </span>
                     </button>
                   </li>
@@ -702,15 +790,42 @@ export default function CalendarPage() {
         </aside>
       </div>
 
-      {showEventForm && (
+      {openFormId !== null && (
         <EventFormDialog
           isEditing={!!editingEvent}
           formData={formData}
-          onChange={setFormData}
+          onChange={handleFormChange}
+          onRecheck={(badInput) => recheckFormError(formData, badInput, false)}
           onSubmit={handleSubmitEvent}
-          onClose={() => setShowEventForm(false)}
-          isPending={createMutation.isPending || updateMutation.isPending}
+          onInvalid={setFormError}
+          onClose={closeEventForm}
+          isPending={savingFormId !== null && savingFormId === openFormId}
+          error={formError}
           categoryLabels={categoryLabels}
+          fallbackFocus={
+            editingEvent
+              ? [focusEvent(editingEvent._id), FOCUS_ADD_ON_DATE, ...focusDate(formOrigin.date ?? selectedDate), FOCUS_CREATE]
+              : formOrigin.kind === 'cell'
+              ? [...focusDate(formOrigin.date), FOCUS_ADD_ON_DATE, FOCUS_CREATE]
+              : formOrigin.kind === 'create'
+              ? [FOCUS_CREATE, FOCUS_ADD_ON_DATE, ...focusDate(selectedDate)]
+              : [FOCUS_ADD_ON_DATE, ...focusDate(formOrigin.date), FOCUS_CREATE]
+          }
+        />
+      )}
+
+      {deleteTarget && (
+        <ConfirmDialog
+          idPrefix="calendar-delete"
+          title="이 일정을 삭제하시겠습니까?"
+          description={deleteTarget.title}
+          confirmLabel="삭제"
+          onConfirm={() => handleDeleteEvent(deleteTarget._id)}
+          onCancel={() => setDeleteTarget(null)}
+          // 진행 중인 삭제가 이 확인창의 일정일 때만 '로딩중' (앞서 닫은 다른 일정의 삭제가 이 창을 잠그지 않게)
+          isLoading={deleteMutation.isPending && deleteMutation.variables === deleteTarget._id}
+          fallbackFocus={[focusEvent(deleteTarget._id), FOCUS_ADD_ON_DATE, ...focusDate(selectedDate)]}
+          confirmFallbackFocus={[FOCUS_ADD_ON_DATE, ...focusDate(selectedDate), FOCUS_CREATE]}
         />
       )}
     </div>
