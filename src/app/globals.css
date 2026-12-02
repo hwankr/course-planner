@@ -1,63 +1,179 @@
 @import "tailwindcss";
 
 /* ============================================
-   DESIGN TOKENS (.design-ref/Foundations)
-   카드 대신 리스트, 색 대신 위계 — 흰 바탕 + 1px 선 + 포인트 블루 하나
+   DESIGN TOKENS — 리디자인 v2 (.orchestration/redesign-refresh/design/Foundations)
+   "색은 이수구분, 채움은 상태"
+   - 바탕은 흰색, 작업 영역은 흰 패널(1px Line, 둥글기 16). 그림자 없음.
+   - 남색(Navy)은 로고 · 로그인 소개 면 · '이수' 상태 채움 · 활성 탭 글자에만.
+     (Foundations 글은 남색 사이드바를 말하지만 모든 화면 아트보드가 흰 사이드바라 화면을 따른다.)
+   - 강조는 파랑(Accent) 하나: 주 버튼 · 링크 · 선택 · '수강중' 상태.
+   - 색은 이수구분의 것: 2글자 코드 블록과 로드맵 블록 밖에서는 쓰지 않는다.
+   - 상태는 채움 단계: 이수 = 꽉 찬 남색, 수강중 = 파랑, 예정 = 테두리, 재수강만 빨강.
+   - 둥글기: 패널 16 · 학기 패널 14 · 버튼과 입력 10 · 색 블록 9 · 상태 버튼 999
+   - 전환: 160ms ease-out, 색만. 움직임 줄이기 설정을 존중한다.
    ============================================ */
 
 @theme {
   --font-sans: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont,
     'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', system-ui, sans-serif;
 
-  /* Text */
-  --color-ink: #14181F;           /* 제목 · 본문 · 숫자 */
-  --color-ink-2: #5F6775;         /* 보조 텍스트 · 캡션 · 비활성 메뉴 */
-  --color-placeholder: #9AA3B2;   /* placeholder · 입력 내 아이콘 */
+  /* ── 글자 ───────────────────────────────── */
+  --color-ink: #111B2E;            /* 제목 · 본문 · 숫자 */
+  --color-ink-2: #56617A;          /* 보조 텍스트 · 캡션 · placeholder (흰 바탕 6.2:1) */
 
-  /* Lines & surfaces */
-  --color-line: #F0F2F5;          /* 행 구분선 · 탭바 윗선 */
-  --color-line-2: #E6E9EF;        /* 섹션 경계 */
-  --color-line-3: #DDE1E8;        /* 리스트 머리줄 · 입력 밑줄 · 외곽선 버튼 */
-  --color-fill: #F4F6F9;          /* 검색 입력 · 활성 메뉴 · 모바일 구분 띠 */
-  --color-bar-mid: #D5DAE3;       /* 진행 바 중간톤(예정) */
+  /* ── 선 ─────────────────────────────────── */
+  --color-line: #E2E7EF;           /* 패널 테두리 · 행 구분선 · 사이드바/상단바/탭바 경계 */
+  --color-line-strong: #CBD3E0;    /* 비활성 필터·읽기 전용 입력·배지 테두리 · 스크롤바 · 계획 없는 학년 밑줄 */
+  --color-control: #8A95AA;        /* 입력 · 테두리 버튼의 선 · 아바타 테두리 · chevron (흰 바탕 3:1) */
 
-  /* Accent & status (상태는 글자색으로만) */
-  --color-primary: #2D5BE3;
-  --color-primary-hover: #244CC6;
-  --color-positive: #1E7A46;
-  --color-negative: #C8322B;
-  --color-negative-hover: #A82822;
+  /* ── 면 ─────────────────────────────────── */
+  --color-surface: #FFFFFF;        /* 작업 패널 · 입력 · 앱 바탕 */
+  --color-fill: #F4F6FA;           /* 패널 머리 · 읽기 전용 입력 · 안내 상자 · 활성 메뉴 · hover 면 */
+  --color-ground: #EEF1F6;         /* Foundations의 '앱 바탕'. 화면 아트보드는 흰 바탕이라 비교 영역 등에만 */
 
-  /* Category dots (6px) */
-  --color-cat-major-required: #D9403B;   /* 전공핵심 */
-  --color-cat-major-compulsory: #C2416E; /* 전공필수 */
-  --color-cat-major-elective: #E07B1F;   /* 전공선택 */
-  --color-cat-general-required: #2D5BE3; /* 교양필수 */
-  --color-cat-general-elective: #2E9E5B; /* 교양선택 */
-  --color-cat-teaching: #7C5CD6;         /* 교직 */
-  --color-cat-free-elective: #9AA3B2;    /* 자유선택 */
+  /* ── 틀과 강조 ──────────────────────────── */
+  --color-navy: #132F63;           /* 로고 · 로그인 소개 면 · 이수 상태 · 활성 탭 글자 */
+  --color-navy-deep: #0C2046;      /* 푸터 바탕 (Landing footer) */
+  --color-on-navy-2: #B7C5E6;      /* 남색 면 위 보조 글자 · 링크 */
+  --color-on-navy-accent: #9DBBFF; /* 남색 면 위 강조 글자 (Landing 히어로) */
+  --color-accent: #2D5BE3;         /* 주 버튼 · 링크 · 선택 · 수강중 상태 */
+  --color-accent-hover: #1D45B8;   /* 링크 hover · 토요일 글자 */
+  --color-accent-line: #A9BEF4;    /* 예정 상태 테두리 · 진행 바(남색 톤)의 예정 칸 */
+  --color-accent-tint: rgb(45 91 227 / 0.10);  /* 선택된 패널 면 · '학사' 일정 면 */
+  --color-accent-pill: rgb(45 91 227 / 0.12);  /* 모바일 하단 탭 활성 알약 */
+  --color-accent-mid: rgb(45 91 227 / 0.50);   /* 진행 바(파랑 톤)의 수강중 칸 */
+  --color-accent-low: rgb(45 91 227 / 0.22);   /* 진행 바(파랑 톤)의 예정 칸 */
+  --color-selection: #C7D6FA;      /* ::selection */
 
-  /* 떠 있는 메뉴·시트에만 허용되는 그림자 */
-  --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.10);
+  /* ── 상태 ───────────────────────────────── */
+  --color-negative: #C7302B;       /* 재수강 · 초기화 · 삭제 (테두리·면) */
+  --color-negative-strong: #A3211C;/* 위험 글자 · 일요일 글자 */
+  --color-negative-tint: #FCE8E6;  /* 재수강 채움 · 위험 안내 면 */
+  --color-positive: #1C7C4A;       /* 저장됨 · 추가됨 */
+
+  /* ── 진행 바 ────────────────────────────── */
+  --color-track: #DDE3EC;          /* 진행 바(남색 톤) 바탕 · 비활성 주 버튼 면 */
+
+  /* ── 이수구분 7종 × 3단 (진한 색 · 옅은 면 · 글자색) + deep ─
+     진한 색: 로드맵 블록 채움 · 필터 점 · 예정 블록 테두리
+     옅은 면: 2글자 코드 블록 · 예정 로드맵 블록 면
+     글자색: 코드 블록 글자 · 과목 행의 2글자 코드
+     deep: 디자인 데이터(Main/Mobile)에 정의, 현재 아트보드 마크업에서는 쓰지 않음 */
+  --color-cat-major-required: #E23D6D;        /* 전공핵심 */
+  --color-cat-major-required-tint: #FCE4EB;
+  --color-cat-major-required-ink: #A81B49;
+  --color-cat-major-required-deep: #CF2A5B;
+  --color-cat-major-compulsory: #9A4FD9;      /* 전공필수 */
+  --color-cat-major-compulsory-tint: #F0E6FB;
+  --color-cat-major-compulsory-ink: #6B28A8;
+  --color-cat-major-compulsory-deep: #873DCB;
+  --color-cat-major-elective: #F08A24;        /* 전공선택 */
+  --color-cat-major-elective-tint: #FDECD6;
+  --color-cat-major-elective-ink: #8C4A00;
+  --color-cat-major-elective-deep: #B25E08;
+  --color-cat-general-required: #0F95CC;      /* 교양필수 */
+  --color-cat-general-required-tint: #DDF1FA;
+  --color-cat-general-required-ink: #0A5C82;
+  --color-cat-general-required-deep: #0977A6;
+  --color-cat-general-elective: #18A27F;      /* 교양선택 */
+  --color-cat-general-elective-tint: #D9F3EB;
+  --color-cat-general-elective-ink: #0B6A52;
+  --color-cat-general-elective-deep: #0D8265;
+  --color-cat-teaching: #C2A20E;              /* 교직 */
+  --color-cat-teaching-tint: #F7F0CC;
+  --color-cat-teaching-ink: #6B5900;
+  --color-cat-teaching-deep: #8A7000;
+  --color-cat-free-elective: #7B879D;         /* 자유선택 */
+  --color-cat-free-elective-tint: #E8ECF2;
+  --color-cat-free-elective-ink: #47536A;
+  --color-cat-free-elective-deep: #5C6982;
+
+  /* ── v1 호환 별칭 — 아직 옮기지 않은 화면이 v2 색에 가깝게 보이도록 값만 v2로 맞춘다.
+     T2–T6에서 제거 예정: 새 코드는 오른쪽에 적힌 v2 토큰을 쓴다. ── */
+  --color-primary: #2D5BE3;        /* T2–T6에서 제거 예정 → accent */
+  --color-primary-hover: #1D45B8;  /* T2–T6에서 제거 예정 → accent-hover */
+  --color-negative-hover: #A3211C; /* T2–T6에서 제거 예정 → negative-strong */
+  --color-placeholder: #56617A;    /* T2–T6에서 제거 예정 → ink-2 (v2 placeholder는 Ink 2) */
+  --color-line-2: #E2E7EF;         /* T2–T6에서 제거 예정 → line (v1 '섹션 경계') */
+  --color-line-3: #CBD3E0;         /* T2–T6에서 제거 예정 → control(입력·버튼 선) 또는 line-strong */
+  --color-bar-mid: #A9BEF4;        /* T2–T6에서 제거 예정 → accent-line (진행 바 예정 칸) */
+
+  /* 그림자는 쓰지 않는다. 떠 있는 메뉴·시트·대화상자만 최소한으로 바탕과 떼어 보이게 한다. */
+  --shadow-float: 0 4px 16px rgb(17 27 46 / 0.08);
 }
 
 @layer base {
+  html {
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+
   body {
-    background: #FFFFFF;
+    background: var(--color-surface);
     color: var(--color-ink);
     font-family: var(--font-sans);
     letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+    word-break: keep-all;
+    overflow-wrap: break-word;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
+  /* 얇은 스크롤바 */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+
+  /* 링크 색: 클래스를 따로 주지 않은 본문 링크(약관·마크다운 등)에만 적용한다.
+     내비게이션·행 링크는 각자 글자색을 지정하므로 건드리지 않는다.
+     명시도 (0,1,1)로 같은 base 레이어의 preflight `a { color: inherit }`(0,0,1)를 이긴다.
+     클래스가 있는 링크는 이 규칙에 걸리지 않으므로 유틸리티 색과 다투지 않는다. */
+  a:not([class]) {
+    color: var(--color-accent);
+  }
+  a:not([class]):hover {
+    color: var(--color-accent-hover);
+  }
+
+  ::selection {
+    background: var(--color-selection);
+    color: var(--color-ink);
+  }
+
   :focus-visible {
-    outline: 2px solid var(--color-primary);
+    outline: 2px solid var(--color-accent);
     outline-offset: 2px;
   }
 
+  /* 남색 면 위의 요소는 흰 포커스 링 */
+  .on-navy:focus-visible {
+    outline-color: var(--color-surface);
+  }
+
+  input,
+  textarea,
+  select {
+    caret-color: var(--color-accent);
+    accent-color: var(--color-accent);
+  }
+
   ::placeholder {
-    color: var(--color-placeholder);
+    color: var(--color-ink-2);
+    opacity: 1;
+  }
+
+  /* 160ms ease-out, 색만 (filter는 채운 버튼 hover의 밝기 변화) */
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    transition:
+      background-color 0.16s ease-out,
+      border-color 0.16s ease-out,
+      color 0.16s ease-out,
+      filter 0.16s ease-out;
   }
 }
 
@@ -165,6 +281,14 @@
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
   }
 }
 

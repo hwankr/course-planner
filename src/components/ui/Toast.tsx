@@ -2,16 +2,17 @@
 
 import { useToastStore } from '@/stores/toastStore';
 
-// 떠 있는 요소이므로 허용된 그림자 하나(shadow-float)만 쓴다. 상태는 글자색으로만.
+// v2: 떠 있는 요소라 흰 패널(1px Line, 둥글기 12) + 최소 그림자(shadow-float) 하나만 쓴다.
+// 행동 버튼은 글자 버튼(hover 시 Fill 면), 상태는 글자색으로.
 const typeStyles = {
   success: {
-    actionText: 'text-positive hover:text-positive/80',
+    actionText: 'text-positive',
   },
   info: {
-    actionText: 'text-primary hover:text-primary-hover',
+    actionText: 'text-accent',
   },
   warning: {
-    actionText: 'text-negative hover:text-negative-hover',
+    actionText: 'text-negative-strong',
   },
 };
 
@@ -32,7 +33,7 @@ export function Toast() {
           return (
             <div
               key={toast.id}
-              className="pointer-events-auto bg-white rounded-none shadow-float border border-line-2 px-4 py-3 animate-fade-in"
+              className="pointer-events-auto rounded-[12px] border border-line bg-surface px-4 py-3 shadow-float animate-fade-in"
             >
               <div className="flex items-start gap-2">
                 <div className="flex-1 min-w-0">
@@ -48,11 +49,11 @@ export function Toast() {
                           </span>
                           <div className="flex-1 h-1.5 bg-line rounded-[3px] overflow-hidden relative">
                             <div
-                              className="h-full bg-primary/45 absolute inset-y-0 left-0"
+                              className="h-full bg-accent-mid absolute inset-y-0 left-0"
                               style={{ width: `${toast.graduationDelta.categoryPct.after}%` }}
                             />
                             <div
-                              className="h-full bg-primary relative"
+                              className="h-full bg-accent relative"
                               style={{ width: `${toast.graduationDelta.categoryPct.before}%` }}
                             />
                           </div>
@@ -65,11 +66,11 @@ export function Toast() {
                         <span className="text-ink-2 w-auto flex-shrink-0">{toast.graduationDelta.secondRowLabel}</span>
                         <div className="flex-1 h-1.5 bg-line rounded-[3px] overflow-hidden relative">
                           <div
-                            className="h-full bg-primary/45 absolute inset-y-0 left-0"
+                            className="h-full bg-accent-mid absolute inset-y-0 left-0"
                             style={{ width: `${toast.graduationDelta.secondRowPct.after}%` }}
                           />
                           <div
-                            className="h-full bg-primary relative"
+                            className="h-full bg-accent relative"
                             style={{ width: `${toast.graduationDelta.secondRowPct.before}%` }}
                           />
                         </div>
@@ -84,23 +85,31 @@ export function Toast() {
                     </div>
                   ) : null}
                 </div>
-                <div className="flex items-center gap-1 flex-shrink-0">
+                {/* 조작 영역 44: 두 버튼 모두 44px 상자(행동은 높이 44, 닫기는 44×44)이고 보이는 32px 모양은 그 안 가운데.
+                    위아래 음수 마진(-6)은 토스트 안쪽 여백(12) 안에서만 쓰여 줄 높이를 32로 유지한다.
+                    가로 음수 마진은 두지 않아 두 상자 사이에 실제 간격 8px이 남는다(서로의 보이는 모양을 가로채지 않음). */}
+                <div className="flex items-center gap-2 flex-shrink-0">
                   {toast.action && (
                     <button
+                      type="button"
                       onClick={() => {
                         toast.action!.onClick();
                         removeToast(toast.id);
                       }}
-                      className={`text-[13px] font-semibold px-2 min-h-[32px] rounded-[8px] transition-colors duration-150 ${styles.actionText}`}
+                      className={`group -my-1.5 inline-flex min-h-11 items-center focus-visible:outline-none ${styles.actionText}`}
                     >
-                      {toast.action.label}
+                      <span className="inline-flex min-h-8 items-center rounded-[8px] px-2 text-[13px] font-semibold group-hover:bg-fill group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-solid group-focus-visible:outline-accent">
+                        {toast.action.label}
+                      </span>
                     </button>
                   )}
                   <button
+                    type="button"
                     onClick={() => removeToast(toast.id)}
-                    className="p-1.5 -m-1 text-placeholder hover:text-ink transition-colors duration-150"
+                    className="group -my-1.5 -mr-1.5 inline-flex h-11 w-11 items-center justify-center text-ink-2 hover:text-ink focus-visible:outline-none"
                     aria-label="닫기"
                   >
+                    <span aria-hidden="true" className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] group-hover:bg-fill group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-solid group-focus-visible:outline-accent">
                     <svg className="w-4 h-4" viewBox="0 0 20 20" fill="currentColor">
                       <path
                         fillRule="evenodd"
@@ -108,6 +117,7 @@ export function Toast() {
                         clipRule="evenodd"
                       />
                     </svg>
+                    </span>
                   </button>
                 </div>
               </div>

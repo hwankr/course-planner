@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useRef, useEffect, useId } from 'react';
+import { cn } from '@/lib/utils';
+import { FIELD_BOX, FIELD_LABEL, FIELD_SIZE, type FieldSize } from './fieldStyles';
 
 export interface SearchableSelectOption {
   value: string;
@@ -17,8 +19,10 @@ export interface SearchableSelectProps {
   className?: string;
   /** 입력 id. 외부 <label htmlFor>와 연결할 때 지정한다. 생략하면 자동 생성. */
   id?: string;
-  /** 보이는 라벨 (13/600 Ink2, 포커스 시 Primary). 생략하면 호출처가 라벨을 직접 제공한다. */
+  /** 보이는 라벨 (13/18 600 Ink). 생략하면 호출처가 라벨을 직접 제공한다. */
   label?: string;
+  /** 상자 크기: md 46·15px(기본) · sm 40·14px */
+  fieldSize?: FieldSize;
   'aria-label'?: string;
   'aria-labelledby'?: string;
 }
@@ -32,6 +36,7 @@ export function SearchableSelect({
   className = '',
   id,
   label,
+  fieldSize = 'md',
   'aria-label': ariaLabel,
   'aria-labelledby': ariaLabelledBy,
 }: SearchableSelectProps) {
@@ -198,13 +203,11 @@ export function SearchableSelect({
         aria-selected={option.value === value}
         onClick={() => handleOptionClick(option.value)}
         onMouseEnter={() => setActiveIndex(index)}
-        className={`w-full text-left px-4 min-h-[44px] text-[15px] transition-colors duration-150 hover:bg-fill ${
-          index === activeIndex ? 'bg-fill' : ''
-        } ${
-          option.value === value
-            ? 'text-primary font-semibold'
-            : 'text-ink font-medium'
-        }`}
+        className={cn(
+          'w-full min-h-[44px] rounded-[8px] px-3 text-left text-[15px] hover:bg-fill',
+          index === activeIndex && 'bg-fill',
+          option.value === value ? 'font-semibold text-accent' : 'font-medium text-ink'
+        )}
       >
         {option.label}
       </button>
@@ -212,11 +215,11 @@ export function SearchableSelect({
   };
 
   return (
-    <div ref={containerRef} className={`group relative ${className}`}>
+    <div ref={containerRef} className={cn('relative', className)}>
       {label && (
         <label
           htmlFor={inputId}
-          className="mb-1.5 block text-[13px] leading-[18px] font-semibold text-ink-2 transition-colors duration-150 group-focus-within:text-primary"
+          className={FIELD_LABEL}
         >
           {label}
         </label>
@@ -240,15 +243,18 @@ export function SearchableSelect({
           onKeyDown={handleInputKeyDown}
           placeholder={placeholder}
           disabled={disabled}
-          className="flex h-10 w-full rounded-none border-0 border-b border-line-3 bg-transparent px-0 pr-8 text-[17px] font-medium text-ink placeholder:text-placeholder transition-colors duration-150 ease-out focus:outline-none focus-visible:outline-none focus:border-primary focus:shadow-[inset_0_-1px_0_var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+          className={cn('flex', FIELD_BOX, FIELD_SIZE[fieldSize], 'pr-12')}
         />
         {value && !disabled && (
           <button
             type="button"
             onClick={handleClear}
             aria-label="선택 해제"
-            className="absolute right-0 top-1/2 -translate-y-1/2 p-1.5 text-placeholder hover:text-ink transition-colors duration-150"
+            // 조작 영역: 입력 오른쪽 44px 폭 × 입력 높이(46 / 모바일 44)의 자기 칸. 보이는 32px 모양은 그 안 가운데.
+            // 입력 글자는 pr-12(48px)에서 멈춰 이 칸 아래로 들어가지 않는다(입력 글자 영역을 가로채지 않음).
+            className="group absolute inset-y-0 right-0 inline-flex w-11 items-center justify-center text-ink-2 hover:text-ink focus-visible:outline-none"
           >
+            <span aria-hidden="true" className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] group-hover:bg-fill group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-solid group-focus-visible:outline-accent">
             <svg
               className="h-4 w-4"
               aria-hidden="true"
@@ -263,6 +269,7 @@ export function SearchableSelect({
                 d="M6 18L18 6M6 6l12 12"
               />
             </svg>
+            </span>
           </button>
         )}
       </div>
@@ -273,7 +280,7 @@ export function SearchableSelect({
           role="listbox"
           aria-label={label ?? ariaLabel}
           aria-labelledby={label || ariaLabel ? undefined : ariaLabelledBy}
-          className="absolute z-50 mt-1 w-full rounded-none border border-line-2 bg-white py-1 shadow-float max-h-60 overflow-y-auto"
+          className="absolute z-50 mt-1.5 max-h-60 w-full overflow-y-auto rounded-[12px] border border-line bg-surface p-1 shadow-float"
         >
           {filteredOptions.length === 0 ? (
             <div role="presentation" className="px-4 py-3 text-[13px] leading-[18px] text-ink-2 text-center">
@@ -290,7 +297,7 @@ export function SearchableSelect({
                   <div
                     id={`${listboxId}-g${index}`}
                     role="presentation"
-                    className="px-4 pt-3 pb-1 text-[12px] leading-4 font-semibold text-ink-2"
+                    className="px-3 pt-3 pb-1 text-[12px] leading-4 font-semibold text-ink-2"
                   >
                     {group}
                   </div>

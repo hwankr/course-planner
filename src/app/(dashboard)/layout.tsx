@@ -1,76 +1,33 @@
 'use client';
 
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useAuth } from '@/hooks/useAuth';
-import { useDepartments } from '@/hooks/useOnboarding';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Toast } from '@/components/ui';
+import { Avatar, LogoMark, Toast } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { GuestPlanImportPrompt } from '@/components/providers/GuestPlanImportPrompt';
 import OnboardingGuard from '@/components/providers/OnboardingGuard';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { Bell, LogIn, LogOut, User, UserPlus } from 'lucide-react';
 import {
-  Bell,
-  BarChart3,
-  Calendar,
-  CalendarDays,
-  CalendarCheck,
-  ChevronRight,
-  Menu,
-  X,
-  type LucideIcon,
-} from 'lucide-react';
+  adminNavigation,
+  allMenuPaths,
+  getActiveHref,
+  getMobilePageTitle,
+  matchesPath,
+  menuNavItem,
+  mobileWordmarkPaths,
+  primaryNavigation,
+  secondaryNavigation,
+} from './menu/_lib/navigation';
+import { useShellAccount } from './menu/_lib/useShellAccount';
+import { clearMenuEntryFocus, requestMenuEntryFocus } from './menu/_lib/menuEntryFocus';
 
-const primaryNavigation: { name: string; href: string; icon: LucideIcon }[] = [
-  { name: '수강 계획', href: '/planner', icon: Calendar },
-  { name: '학사 일정', href: '/calendar', icon: CalendarDays },
-  { name: '학과 통계', href: '/statistics', icon: BarChart3 },
-];
-
-const secondaryNavigation = [
-  { name: '도움말', href: '/help' },
-  { name: '문의 및 건의', href: '/help/feedback' },
-  { name: '업데이트 소식', href: '/patch-notes' },
-];
-
-const adminNavigation = [{ name: '관리자', href: '/admin' }];
-
-// 모바일 하단 탭: 앞 세 개는 화면 이동, 네 번째 "전체"는 프로필·2차 메뉴·관리자·로그아웃을 담은 바텀 시트를 연다.
-const mobileTabs: { name: string; href: string; icon: LucideIcon }[] = [
-  { name: '수강 계획', href: '/planner', icon: CalendarCheck },
-  { name: '학사 일정', href: '/calendar', icon: CalendarDays },
-  { name: '학과 통계', href: '/statistics', icon: BarChart3 },
-];
-
-/** "전체" 탭이 활성으로 보이는 경로 (시트 안 항목들의 화면) */
-const allMenuPaths = ['/profile', '/help', '/patch-notes', '/admin'];
-
-// 모바일 상단바 제목. 가장 구체적인(긴) 경로가 우선한다.
-const mobilePageTitles: Record<string, string> = {
-  '/planner': '수강 계획',
-  '/calendar': '학사 일정',
-  '/statistics': '학과 통계',
-  '/profile': '프로필',
-  '/help': '도움말',
-  '/help/feedback': '문의 및 건의',
-  '/help/graduation-guide': '졸업 가이드',
-  '/patch-notes': '업데이트 소식',
-  '/admin': '관리자 대시보드',
-  '/admin/courses': '과목 관리',
-  '/admin/departments': '학과 관리',
-  '/admin/requirements': '졸업 요건 관리',
-  '/admin/users': '사용자 관리',
-  '/admin/feedback': '피드백 관리',
-  '/admin/patch-notes': '업데이트 소식 관리',
-};
-
-/** 자체 h1을 가진 화면: 모바일 상단바는 제목 대신 워드마크를 보여 제목 중복을 피한다. */
-const mobileWordmarkPaths = ['/onboarding'];
-
-/** 하단 탭·"전체" 시트가 사라지는 데스크톱 breakpoint(Tailwind md) */
-const desktopMediaQuery = '(min-width: 768px)';
+// v2 대시보드 셸 (Main·Calendar·Statistics 등 <nav aria-label="주 메뉴">, Mobile* <header>·<nav aria-label="하단 탭">):
+// - 데스크톱: 흰 사이드바 232px, 오른쪽 1px Line. 로고 마크 + 주 메뉴(40px) + 보조 메뉴(36px, 위 구분선) + 맨 아래 프로필 행.
+// - 모바일: 흰 상단바 52px(아래 1px Line, 제목 18/26 700) + 하단 탭 84px(4칸, 활성은 아이콘 뒤 알약 + 남색 굵은 글자).
+// - <main>: 여백 28 32 64, 최대 폭 2400. 화면이 [data-main-flush]를 가진 요소를 렌더링하면 여백 0(수강 계획 변형).
 
 interface NotificationItem {
   id: string;
@@ -98,20 +55,26 @@ function getNotificationTypeLabel(type: string): string {
   return '문의 답변';
 }
 
-function matchesPath(pathname: string, href: string): boolean {
-  return pathname === href || pathname.startsWith(href + '/');
-}
+// 사이드바 행: 주 메뉴 40px · 15px, 보조 메뉴 36px · 14px. 활성은 Fill 면 + Ink 700,
+// 나머지는 Ink2 500 + hover 때 면만 Fill (글자는 Ink2 그대로 — Calendar.dc.html .h-fill).
+const primaryRowClass = 'flex h-10 items-center gap-2.5 rounded-[9px] px-3 text-[15px]';
+const secondaryRowClass = 'flex h-9 w-full items-center gap-2.5 rounded-[9px] px-3 text-left text-[14px]';
+const rowStateClass = (active: boolean) =>
+  active ? 'bg-fill font-bold text-ink' : 'font-medium text-ink-2 hover:bg-fill';
 
-/** 여러 항목이 겹쳐 매칭될 때(/help 와 /help/feedback) 가장 구체적인 href 하나만 활성으로 본다. */
-function getActiveHref(pathname: string, hrefs: string[]): string | undefined {
-  return hrefs
-    .filter((href) => matchesPath(pathname, href))
-    .sort((a, b) => b.length - a.length)[0];
-}
-
-function getMobilePageTitle(pathname: string): string {
-  const href = getActiveHref(pathname, Object.keys(mobilePageTitles));
-  return href ? mobilePageTitles[href] : 'YU 수강 플래너';
+/** 읽지 않은 알림 개수 배지 (Accent 알약, 12/700) */
+function UnreadBadge({ count, className }: { count: string; className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-accent px-1 text-[12px] leading-none font-bold text-white',
+        className
+      )}
+    >
+      {count}
+    </span>
+  );
 }
 
 interface NotificationMenuProps {
@@ -122,31 +85,107 @@ interface NotificationMenuProps {
   onOpenChange: (open: boolean) => void;
 }
 
+/** 패널 배치(뷰포트 좌표). 사이드바는 트리거 오른쪽, 상단바는 트리거 아래 화면 폭에 띄운다. */
+interface PanelPlacement {
+  left?: number;
+  top?: number;
+  bottom?: number;
+  maxHeight: number;
+}
+
+const PANEL_WIDTH = 320; // w-80
+const PANEL_GAP = 12; // 트리거와 패널 사이
+const VIEWPORT_EDGE = 8; // 패널과 화면 가장자리 사이 최소 여백
+const PANEL_MAX_HEIGHT = 52 + 320; // 머리 52 + 목록 최대 320 (이전 셸과 같은 크기)
+
+/**
+ * 트리거 위치로 패널 자리를 계산한다. 패널은 항상 뷰포트 안에 두고, 가용 높이에 맞춰 최대 높이를 준다.
+ * 트리거가 화면에 보이지 않으면(스크롤로 벗어남·md 경계를 넘어 숨겨짐) null — 호출처가 패널을 닫는다.
+ */
+function placePanel(variant: NotificationMenuProps['variant'], trigger: HTMLElement): PanelPlacement | null {
+  const rect = trigger.getBoundingClientRect();
+  const vh = window.innerHeight;
+  const vw = document.documentElement.clientWidth;
+  if ((rect.width === 0 && rect.height === 0) || rect.bottom <= 0 || rect.top >= vh) return null;
+
+  if (variant === 'header') {
+    // 모바일 상단바(sticky) 바로 아래, 좌우 12. 아래쪽은 화면 끝에서 12 띄운다.
+    const top = Math.max(VIEWPORT_EDGE, rect.bottom + 4);
+    return { top, maxHeight: Math.max(0, vh - top - 12) };
+  }
+
+  // 사이드바: 트리거 오른쪽 12px. 위쪽 공간이 넉넉하면 아래를 트리거 아래에 맞추고(위로 펼침),
+  // 아니면 위를 트리거 위에 맞춘다(아래로 펼침).
+  const left = Math.max(VIEWPORT_EDGE, Math.min(rect.right + PANEL_GAP, vw - PANEL_WIDTH - VIEWPORT_EDGE));
+  const anchorBottom = Math.min(Math.max(rect.bottom, VIEWPORT_EDGE), vh - VIEWPORT_EDGE);
+  const anchorTop = Math.min(Math.max(rect.top, VIEWPORT_EDGE), vh - VIEWPORT_EDGE);
+  const spaceAbove = anchorBottom - VIEWPORT_EDGE;
+  const spaceBelow = vh - anchorTop - VIEWPORT_EDGE;
+  if (spaceAbove >= PANEL_MAX_HEIGHT || spaceAbove >= spaceBelow) {
+    return { left, bottom: vh - anchorBottom, maxHeight: Math.min(PANEL_MAX_HEIGHT, spaceAbove) };
+  }
+  return { left, top: anchorTop, maxHeight: Math.min(PANEL_MAX_HEIGHT, spaceBelow) };
+}
+
 /**
  * 알림 트리거 + 드롭다운. 데스크톱 사이드바와 모바일 상단바에 각각 하나씩 렌더링되므로
  * 열림 상태와 바깥 클릭 처리를 인스턴스마다 따로 가진다.
+ * 사이드바는 짧은 화면에서 세로 스크롤(overflow-y: auto)되므로 패널을 position: fixed로 띄우고,
+ * 열려 있는 동안 스크롤·리사이즈마다 트리거 기준으로 다시 배치한다(트리거가 화면 밖으로 나가면 닫는다).
+ * 머리('모두 읽음')는 고정, 목록만 스크롤된다.
  */
 function NotificationMenu({ variant, unreadCount, notifications, onMarkAllRead, onOpenChange }: NotificationMenuProps) {
   const [open, setOpen] = useState(false);
+  const [placement, setPlacement] = useState<PanelPlacement | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
-  const setMenuOpen = (next: boolean) => {
-    setOpen(next);
-    onOpenChange(next);
-  };
+  const setMenuOpen = useCallback(
+    (next: boolean) => {
+      setOpen(next);
+      if (!next) setPlacement(null);
+      onOpenChange(next);
+    },
+    [onOpenChange]
+  );
+
+  // 열려 있는 동안: 첫 배치(그리기 전) + 스크롤(모든 스크롤 컨테이너, capture)·리사이즈 때 다시 배치
+  useLayoutEffect(() => {
+    if (!open) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const trigger = triggerRef.current;
+      const next = trigger ? placePanel(variant, trigger) : null;
+      if (!next) {
+        setMenuOpen(false);
+        return;
+      }
+      setPlacement(next);
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener('scroll', schedule, { capture: true, passive: true });
+    window.addEventListener('resize', schedule);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', schedule, { capture: true });
+      window.removeEventListener('resize', schedule);
+    };
+  }, [open, variant, setMenuOpen]);
 
   useEffect(() => {
     if (!open) return;
     function handleClickOutside(event: MouseEvent) {
       if (ref.current && !ref.current.contains(event.target as Node)) {
-        setOpen(false);
-        onOpenChange(false);
+        setMenuOpen(false);
       }
     }
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
-        setOpen(false);
-        onOpenChange(false);
+        setMenuOpen(false);
       }
     }
     document.addEventListener('mousedown', handleClickOutside);
@@ -155,7 +194,7 @@ function NotificationMenu({ variant, unreadCount, notifications, onMarkAllRead, 
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [open, onOpenChange]);
+  }, [open, setMenuOpen]);
 
   const countLabel = unreadCount > 99 ? '99+' : String(unreadCount);
   const ariaLabel = unreadCount > 0 ? `알림, 읽지 않음 ${countLabel}개` : '알림';
@@ -164,61 +203,59 @@ function NotificationMenu({ variant, unreadCount, notifications, onMarkAllRead, 
     <div ref={ref} className="relative">
       {variant === 'sidebar' ? (
         <button
+          ref={triggerRef}
+          type="button"
+          onClick={() => setMenuOpen(!open)}
+          aria-label={ariaLabel}
+          aria-expanded={open}
+          aria-haspopup="true"
+          className={cn(secondaryRowClass, rowStateClass(open))}
+        >
+          <Bell aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={2} />
+          <span className="flex-1">알림</span>
+          {unreadCount > 0 && <UnreadBadge count={countLabel} />}
+        </button>
+      ) : (
+        <button
+          ref={triggerRef}
           type="button"
           onClick={() => setMenuOpen(!open)}
           aria-label={ariaLabel}
           aria-expanded={open}
           aria-haspopup="true"
           className={cn(
-            'flex h-9 w-full items-center justify-between rounded-[8px] px-3 text-[14px] font-medium transition-colors duration-150 ease-out',
-            open ? 'bg-fill text-ink' : 'text-ink-2 hover:text-ink'
+            'relative inline-flex h-11 w-11 items-center justify-center rounded-[10px] text-ink hover:bg-fill',
+            open && 'bg-fill'
           )}
-        >
-          <span>알림</span>
-          {unreadCount > 0 && (
-            <span className="text-[13px] font-semibold tabular-nums text-primary">{countLabel}</span>
-          )}
-        </button>
-      ) : (
-        <button
-          type="button"
-          onClick={() => setMenuOpen(!open)}
-          aria-label={ariaLabel}
-          aria-expanded={open}
-          aria-haspopup="true"
-          className="inline-flex h-11 min-w-11 items-center justify-center gap-1 px-2.5 text-ink"
         >
           <Bell aria-hidden="true" className="h-[22px] w-[22px]" strokeWidth={2} />
-          {unreadCount > 0 && (
-            <span className="text-[13px] font-semibold tabular-nums text-primary">{countLabel}</span>
-          )}
+          {unreadCount > 0 && <UnreadBadge count={countLabel} className="absolute top-1 right-0.5" />}
         </button>
       )}
 
-      {open && (
+      {open && placement && (
         <div
           role="menu"
           aria-label="알림"
           className={cn(
-            'z-50 overflow-hidden rounded-none border border-line-2 bg-white shadow-float',
-            variant === 'sidebar'
-              ? 'absolute bottom-0 left-full ml-3 w-80'
-              : 'fixed left-5 right-5 top-[56px]'
+            'fixed z-50 flex flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-float',
+            variant === 'sidebar' ? 'w-80' : 'right-3 left-3'
           )}
+          style={placement}
         >
-          <div className="flex h-[52px] items-center justify-between border-b border-line px-4">
+          <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-line pr-2 pl-4">
             <span className="text-[15px] font-bold tracking-[-0.02em] text-ink">알림</span>
             {unreadCount > 0 && (
               <button
                 type="button"
                 onClick={() => onMarkAllRead()}
-                className="-mr-2 h-9 rounded-[8px] px-2 text-[13px] font-semibold text-primary transition-colors duration-150 hover:text-primary-hover"
+                className="h-9 rounded-[8px] px-2.5 text-[13px] font-semibold text-accent hover:bg-fill max-md:h-11"
               >
                 모두 읽음
               </button>
             )}
           </div>
-          <div className="max-h-80 overflow-y-auto">
+          <div className="max-h-80 min-h-0 overflow-y-auto overscroll-contain">
             {notifications.length === 0 ? (
               <p className="m-0 px-4 py-8 text-center text-[13px] leading-[18px] text-ink-2">알림이 없습니다.</p>
             ) : (
@@ -227,7 +264,7 @@ function NotificationMenu({ variant, unreadCount, notifications, onMarkAllRead, 
                   key={item.id}
                   href={item.href}
                   onClick={() => setMenuOpen(false)}
-                  className="flex min-h-[56px] flex-col justify-center gap-0.5 border-b border-line px-4 py-2.5 transition-colors duration-150 last:border-b-0 hover:bg-fill"
+                  className="flex min-h-14 flex-col justify-center gap-0.5 border-b border-line px-4 py-2.5 last:border-b-0 hover:bg-fill focus-visible:-outline-offset-2"
                   role="menuitem"
                 >
                   <span className="text-[14px] leading-5 font-medium text-ink">{item.message}</span>
@@ -244,211 +281,12 @@ function NotificationMenu({ variant, unreadCount, notifications, onMarkAllRead, 
   );
 }
 
-interface AllMenuSheetProps {
-  onClose: () => void;
-  /** 닫힐 때 포커스를 돌려줄 트리거("전체" 탭) */
-  triggerRef: React.RefObject<HTMLButtonElement | null>;
-  isGuest: boolean;
-  userName?: string;
-  departmentName?: string;
-  isProfileActive: boolean;
-  items: { name: string; href: string }[];
-  activeHref?: string;
-  onLogin: () => void;
-  onLogout: () => void;
-}
-
-const sheetRowClass =
-  'flex h-[52px] w-full items-center gap-3 border-b border-line text-left text-[15px] transition-colors duration-150 last:border-b-0';
-
-/**
- * 모바일 "전체" 바텀 시트. 하단 탭바까지 덮고, 바깥 클릭·Escape로 닫힌다.
- * 바깥 클릭은 투명 백드롭이 받아서 아래 화면 요소가 함께 눌리지 않게 한다.
- */
-function AllMenuSheet({
-  onClose,
-  triggerRef,
-  isGuest,
-  userName,
-  departmentName,
-  isProfileActive,
-  items,
-  activeHref,
-  onLogin,
-  onLogout,
-}: AllMenuSheetProps) {
-  const sheetRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const sheet = sheetRef.current;
-    const trigger = triggerRef.current;
-    sheet?.focus();
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        onClose();
-        return;
-      }
-      // aria-modal: Tab 포커스를 시트 안에 가둔다.
-      if (event.key !== 'Tab' || !sheet) return;
-      const focusables = sheet.querySelectorAll<HTMLElement>('a[href], button:not([disabled])');
-      if (focusables.length === 0) return;
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === sheet)) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
-
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener('keydown', handleKeyDown);
-      trigger?.focus();
-    };
-  }, [onClose, triggerRef]);
-
-  // 시트는 md:hidden으로만 숨겨지므로 화면 회전·창 확대로 md 이상이 되면 닫아서 스크롤 잠금을 푼다.
-  useEffect(() => {
-    const mediaQuery = window.matchMedia(desktopMediaQuery);
-    if (mediaQuery.matches) {
-      onClose();
-      return;
-    }
-    function handleChange(event: MediaQueryListEvent) {
-      if (event.matches) onClose();
-    }
-    mediaQuery.addEventListener('change', handleChange);
-    return () => mediaQuery.removeEventListener('change', handleChange);
-  }, [onClose]);
-
-  return (
-    <>
-      <div aria-hidden="true" onClick={onClose} className="fixed inset-0 z-50 md:hidden" />
-      <div
-        ref={sheetRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label="전체 메뉴"
-        tabIndex={-1}
-        className="fixed inset-x-0 bottom-0 z-50 max-h-[85vh] overflow-y-auto rounded-none border-t border-line-2 bg-white pb-6 shadow-float focus:outline-none md:hidden"
-      >
-        <div className="flex h-[52px] items-center justify-between pl-5 pr-2">
-          <span className="text-[16px] font-bold tracking-[-0.02em] text-ink">전체</span>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="닫기"
-            className="inline-flex h-11 w-11 items-center justify-center text-ink-2 transition-colors duration-150 hover:text-ink"
-          >
-            <X aria-hidden="true" className="h-5 w-5" strokeWidth={2} />
-          </button>
-        </div>
-
-        <div className="px-5">
-          {isGuest ? (
-            <div className="flex min-h-[60px] items-center gap-3 border-b border-line">
-              <Link
-                href="/profile"
-                onClick={onClose}
-                aria-current={isProfileActive ? 'page' : undefined}
-                className="flex min-w-0 flex-1 flex-col justify-center gap-px py-2"
-              >
-                <span className="text-[14px] font-semibold text-ink">비회원</span>
-                <span className="truncate text-[12px] leading-4 text-ink-2">데이터가 이 브라우저에만 저장돼요</span>
-              </Link>
-              <button
-                type="button"
-                onClick={onLogin}
-                className="h-11 shrink-0 pl-2 text-[14px] font-semibold text-primary transition-colors duration-150 hover:text-primary-hover"
-              >
-                로그인
-              </button>
-            </div>
-          ) : (
-            <Link
-              href="/profile"
-              onClick={onClose}
-              aria-current={isProfileActive ? 'page' : undefined}
-              className="flex min-h-[60px] items-center gap-3 border-b border-line py-2 text-ink"
-            >
-              <span
-                aria-hidden="true"
-                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-fill text-[12px] font-bold text-ink"
-              >
-                {userName?.charAt(0) ?? ''}
-              </span>
-              <span className="flex min-w-0 flex-1 flex-col gap-px">
-                <span className="truncate text-[14px] font-semibold">{userName ?? '프로필'}</span>
-                {departmentName && (
-                  <span className="truncate text-[12px] leading-4 text-ink-2">{departmentName}</span>
-                )}
-              </span>
-              <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-2" strokeWidth={2} />
-            </Link>
-          )}
-        </div>
-
-        <div aria-hidden="true" className="h-2.5 bg-fill" />
-
-        <div className="px-5">
-          {items.map((item) => {
-            const active = item.href === activeHref;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={onClose}
-                aria-current={active ? 'page' : undefined}
-                className={cn(sheetRowClass, 'text-ink', active ? 'font-semibold' : 'font-medium')}
-              >
-                <span className="min-w-0 flex-1 truncate">{item.name}</span>
-                <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-2" strokeWidth={2} />
-              </Link>
-            );
-          })}
-        </div>
-
-        <div aria-hidden="true" className="h-2.5 bg-fill" />
-
-        <div className="px-5">
-          {isGuest ? (
-            <Link href="/register" onClick={onClose} className={cn(sheetRowClass, 'font-medium text-ink-2 hover:text-ink')}>
-              회원가입
-            </Link>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onLogout();
-              }}
-              className={cn(sheetRowClass, 'font-medium text-ink-2 hover:text-ink')}
-            >
-              로그아웃
-            </button>
-          )}
-        </div>
-      </div>
-    </>
-  );
-}
-
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { user, logout, isAdmin, isGuest, isAuthenticated, loginWithGoogle } = useAuth();
+  const account = useShellAccount();
+  const { user, logout, loginWithGoogle, status, showAdmin, showNotifications, departmentName } = account;
   const [notificationMenuOpen, setNotificationMenuOpen] = useState(false);
-  const [allMenuOpen, setAllMenuOpen] = useState(false);
-  const allMenuTriggerRef = useRef<HTMLButtonElement>(null);
-  const closeAllMenu = useCallback(() => setAllMenuOpen(false), []);
   const queryClient = useQueryClient();
-  const { data: departments } = useDepartments();
 
   const { data: unreadData } = useQuery<{ success: boolean; data: { count: number } }>({
     queryKey: ['notifications-unread-count', user?.id],
@@ -457,7 +295,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       if (!res.ok) return { success: false, data: { count: 0 } };
       return res.json();
     },
-    enabled: isAuthenticated && !isGuest,
+    enabled: showNotifications,
     refetchInterval: 30000,
     staleTime: 10000,
   });
@@ -471,7 +309,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       if (!res.ok) return { success: false, data: [] };
       return res.json();
     },
-    enabled: isAuthenticated && !isGuest && notificationMenuOpen,
+    enabled: showNotifications && notificationMenuOpen,
     staleTime: 10000,
   });
 
@@ -489,15 +327,29 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     },
   });
 
-  const showNotifications = !isGuest && isAuthenticated;
-  const showAdmin = !isGuest && isAdmin;
   const secondaryItems = showAdmin ? [...secondaryNavigation, ...adminNavigation] : secondaryNavigation;
   const activeSecondaryHref = getActiveHref(pathname, secondaryItems.map((item) => item.href));
-  const departmentName = user?.department
-    ? departments?.find((dept) => dept._id === user.department)?.name
-    : undefined;
   const isProfileActive = matchesPath(pathname, '/profile');
+  const isMenuPage = matchesPath(pathname, menuNavItem.href);
+
+  // 주소가 '전체' 밖의 화면으로 바뀔 때마다 소비되지 않은 진입 포커스 신호를 지운다
+  // (탭을 누른 뒤 '전체'가 그려지기 전에 다른 링크로 다른 화면에 간 경우 등 — 신호는 그 탭 탐색에만 쓴다, T1-fix4).
+  // 이력 이동(popstate)으로 취소된 경우는 menuEntryFocus 의 리스너가 지운다.
+  useEffect(() => {
+    if (!isMenuPage) clearMenuEntryFocus();
+  }, [pathname, isMenuPage]);
+
+  /**
+   * 다른 화면에서 하단 탭 '전체'를 같은 탭으로 연 경우에만(새 탭·새 창 열기 제외) '전체' 화면이 첫 패널로 포커스를 옮기게 알린다.
+   * 이미 '전체'에 있으면 신호를 보내지 않는다 — 활성 탭 재선택은 포커스를 누른 탭에, 스크롤을 그대로 둔다.
+   */
+  const handleMenuTabClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (isMenuPage) return;
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    requestMenuEntryFocus();
+  };
   const isAllMenuActive = allMenuPaths.some((href) => matchesPath(pathname, href));
+  const showWordmark = mobileWordmarkPaths.some((href) => matchesPath(pathname, href)) || pathname.startsWith('/patch-notes/');
 
   const notificationMenuProps = {
     unreadCount,
@@ -507,20 +359,23 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   };
 
   return (
-    <div className="min-h-screen bg-white md:flex">
-      {/* Desktop sidebar */}
+    <div className="min-h-screen bg-surface md:flex">
+      {/* Desktop sidebar — sticky는 쌓임 맥락을 만들므로 z-40으로 본문(최대 z-10)보다 위에 둔다.
+          그래야 사이드바 안에서 띄우는 알림 패널이 본문의 positioned 요소(달력 칸 등)에 가려지지 않는다.
+          화면의 대화상자(fixed z-50 이상)는 여전히 위에 온다. */}
       <nav
         aria-label="주 메뉴"
-        className="hidden md:sticky md:top-0 md:flex md:h-screen md:w-[232px] md:shrink-0 md:flex-col md:gap-7 md:border-r md:border-line md:px-4 md:py-7"
+        className="hidden md:sticky md:top-0 md:z-40 md:flex md:h-screen md:w-[232px] md:shrink-0 md:flex-col md:gap-[26px] md:overflow-y-auto md:border-r md:border-line md:bg-surface md:px-3.5 md:py-[22px]"
       >
         <Link
           href="/planner"
-          className="inline-flex h-9 items-center px-3 text-[16px] font-bold tracking-[-0.02em] text-ink"
+          className="inline-flex h-9 items-center gap-2.5 self-start rounded-[9px] px-2.5 text-[16px] font-bold tracking-[-0.02em] text-ink"
         >
+          <LogoMark />
           YU 수강 플래너
         </Link>
 
-        <div className="flex flex-col gap-0.5">
+        <div className="flex flex-col gap-1">
           {primaryNavigation.map((item) => {
             const Icon = item.icon;
             const active = matchesPath(pathname, item.href);
@@ -529,31 +384,27 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 key={item.href}
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
-                className={cn(
-                  'flex h-10 items-center gap-2.5 rounded-[8px] px-3 text-[15px] transition-colors duration-150 ease-out',
-                  active ? 'bg-fill font-semibold text-ink' : 'font-medium text-ink-2 hover:text-ink'
-                )}
+                className={cn(primaryRowClass, rowStateClass(active))}
               >
-                <Icon aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={2} />
+                <Icon aria-hidden="true" className="h-[18px] w-[18px] shrink-0" strokeWidth={2} />
                 {item.name}
               </Link>
             );
           })}
         </div>
 
-        <div className="flex flex-col gap-0.5 border-t border-line pt-5">
+        <div className="flex flex-col gap-0.5 border-t border-line pt-[18px]">
           {secondaryItems.map((item) => {
+            const Icon = item.icon;
             const active = item.href === activeSecondaryHref;
             return (
               <Link
                 key={item.href}
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
-                className={cn(
-                  'flex h-9 items-center rounded-[8px] px-3 text-[14px] transition-colors duration-150 ease-out',
-                  active ? 'bg-fill font-semibold text-ink' : 'font-medium text-ink-2 hover:text-ink'
-                )}
+                className={cn(secondaryRowClass, rowStateClass(active))}
               >
+                <Icon aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={2} />
                 {item.name}
               </Link>
             );
@@ -563,52 +414,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <div className="mt-auto flex flex-col gap-0.5">
           {showNotifications && <NotificationMenu variant="sidebar" {...notificationMenuProps} />}
 
-          {isGuest ? (
-            <div className="flex flex-col gap-0.5 border-t border-line pt-4">
-              <Link
-                href="/profile"
-                aria-current={isProfileActive ? 'page' : undefined}
-                className={cn(
-                  'flex min-h-12 flex-col justify-center gap-px rounded-[8px] px-3 py-1.5 transition-colors duration-150',
-                  isProfileActive ? 'bg-fill' : 'hover:bg-fill'
-                )}
-              >
-                <span className="text-[14px] font-semibold text-ink">비회원</span>
-                <span className="text-[12px] leading-4 text-ink-2">데이터가 이 브라우저에만 저장돼요</span>
-              </Link>
-              <button
-                type="button"
-                onClick={loginWithGoogle}
-                className="flex h-9 items-center rounded-[8px] px-3 text-left text-[14px] font-semibold text-primary transition-colors duration-150 hover:text-primary-hover"
-              >
-                구글로 로그인
-              </button>
-              <Link
-                href="/register"
-                className="flex h-9 items-center rounded-[8px] px-3 text-[14px] font-medium text-ink-2 transition-colors duration-150 hover:text-ink"
-              >
-                회원가입
-              </Link>
-            </div>
-          ) : (
+          {status === 'member' && (
             <>
               <Link
                 href="/profile"
                 aria-current={isProfileActive ? 'page' : undefined}
                 className={cn(
-                  'flex h-12 items-center gap-2.5 rounded-[8px] px-3 text-ink transition-colors duration-150',
+                  'flex min-h-[52px] items-center gap-2.5 rounded-[10px] px-2.5 text-ink',
                   isProfileActive ? 'bg-fill' : 'hover:bg-fill'
                 )}
               >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[12px] font-bold text-ink',
-                    isProfileActive ? 'bg-white' : 'bg-fill'
-                  )}
-                >
-                  {user?.name?.charAt(0) ?? ''}
-                </span>
+                <Avatar name={user?.name} />
                 <span className="flex min-w-0 flex-col gap-px">
                   <span className="truncate text-[14px] font-semibold">{user?.name ?? '프로필'}</span>
                   {departmentName && (
@@ -616,13 +432,65 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   )}
                 </span>
               </Link>
-              <button
-                type="button"
-                onClick={logout}
-                className="flex h-9 items-center rounded-[8px] px-3 text-left text-[14px] font-medium text-ink-2 transition-colors duration-150 hover:text-ink"
-              >
+              <button type="button" onClick={logout} className={cn(secondaryRowClass, rowStateClass(false))}>
+                <LogOut aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={2} />
                 로그아웃
               </button>
+            </>
+          )}
+
+          {status === 'guest' && (
+            <>
+              <Link
+                href="/profile"
+                aria-current={isProfileActive ? 'page' : undefined}
+                className={cn(
+                  'flex min-h-[52px] items-center gap-2.5 rounded-[10px] px-2.5 text-ink',
+                  isProfileActive ? 'bg-fill' : 'hover:bg-fill'
+                )}
+              >
+                <Avatar fallback={<User className="h-4 w-4" strokeWidth={2} />} />
+                <span className="flex min-w-0 flex-col gap-px">
+                  <span className="truncate text-[14px] font-semibold">비회원</span>
+                  <span className="text-[12px] leading-4 text-ink-2">데이터가 이 브라우저에만 저장돼요</span>
+                </span>
+              </Link>
+              <button
+                type="button"
+                onClick={loginWithGoogle}
+                className={cn(secondaryRowClass, 'font-semibold text-accent hover:bg-fill')}
+              >
+                <LogIn aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={2} />
+                구글로 로그인
+              </button>
+              <Link href="/register" className={cn(secondaryRowClass, rowStateClass(false))}>
+                <UserPlus aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={2} />
+                회원가입
+              </Link>
+            </>
+          )}
+
+          {status === 'anonymous' && (
+            <>
+              {/* 프로필 진입점: 미들웨어가 /login?callbackUrl=/profile 로 보내 로그인 뒤 프로필로 돌아온다 */}
+              <Link
+                href="/profile"
+                className="flex min-h-[52px] items-center gap-2.5 rounded-[10px] px-2.5 text-ink hover:bg-fill"
+              >
+                <Avatar fallback={<User className="h-4 w-4" strokeWidth={2} />} />
+                <span className="flex min-w-0 flex-col gap-px">
+                  <span className="truncate text-[14px] font-semibold">프로필</span>
+                  <span className="text-[12px] leading-4 text-ink-2">로그인하면 볼 수 있어요</span>
+                </span>
+              </Link>
+              <Link href="/login" className={cn(secondaryRowClass, 'font-semibold text-accent hover:bg-fill')}>
+                <LogIn aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={2} />
+                로그인
+              </Link>
+              <Link href="/register" className={cn(secondaryRowClass, rowStateClass(false))}>
+                <UserPlus aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={2} />
+                회원가입
+              </Link>
             </>
           )}
         </div>
@@ -630,9 +498,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       <div className="min-w-0 flex-1">
         {/* Mobile top bar */}
-        <header className="sticky top-0 z-30 flex h-[52px] items-center justify-between gap-2 bg-white pl-5 pr-3 md:hidden">
-          {mobileWordmarkPaths.some((href) => matchesPath(pathname, href)) || pathname.startsWith('/patch-notes/') ? (
-            <span className="min-w-0 truncate text-[16px] font-bold tracking-[-0.02em] text-ink">YU 수강 플래너</span>
+        <header className="sticky top-0 z-30 flex h-[52px] items-center justify-between gap-2 border-b border-line bg-surface pr-2 pl-5 md:hidden">
+          {showWordmark ? (
+            <span className="inline-flex min-w-0 items-center gap-2 truncate text-[16px] font-bold tracking-[-0.02em] text-ink">
+              <LogoMark size={20} />
+              YU 수강 플래너
+            </span>
           ) : (
             <h1 className="m-0 min-w-0 truncate text-[18px] leading-[26px] font-bold tracking-[-0.02em] text-ink">
               {getMobilePageTitle(pathname)}
@@ -640,28 +511,41 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           )}
           {showNotifications ? (
             <NotificationMenu variant="header" {...notificationMenuProps} />
-          ) : isGuest ? (
+          ) : status === 'guest' ? (
             <button
               type="button"
               onClick={loginWithGoogle}
-              className="h-11 px-3 text-[14px] font-semibold text-primary transition-colors duration-150 hover:text-primary-hover"
+              className="h-11 rounded-[10px] px-3 text-[14px] font-semibold text-accent hover:bg-fill"
             >
               로그인
             </button>
+          ) : status === 'anonymous' && !isMenuPage ? (
+            <Link
+              href="/login"
+              className="inline-flex h-11 items-center rounded-[10px] px-3 text-[14px] font-semibold text-accent hover:bg-fill"
+            >
+              로그인
+            </Link>
           ) : null}
         </header>
 
-        {/* Guest notice (mobile — desktop shows it in the sidebar) */}
-        {isGuest && (
-          <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 px-5 pb-2 text-[13px] leading-[18px] text-ink-2 md:hidden">
+        {/* Guest notice (mobile — desktop shows it in the sidebar, '전체' 화면은 내 정보 패널에서 보여준다) */}
+        {status === 'guest' && !isMenuPage && (
+          <p className="m-0 flex min-h-11 flex-wrap items-center gap-x-3 border-b border-line bg-fill px-5 text-[13px] leading-[18px] text-ink-2 md:hidden">
             <span>비회원으로 이용 중이에요</span>
-            <Link href="/register" className="font-semibold text-primary hover:text-primary-hover">
+            {/* 터치 대상 44px: 띠 높이만큼 링크를 세운다 */}
+            <Link href="/register" className="inline-flex min-h-11 items-center font-semibold text-accent hover:text-accent-hover">
               회원가입
             </Link>
           </p>
         )}
 
-        <main className="mx-auto w-full max-w-[1180px] px-5 pt-2 pb-10 md:px-12 md:pt-9 md:pb-[72px] md:mx-0">
+        {/* 디자인 <main>: 세로 flex, 간격 20(데스크톱) / 12(모바일). 여백 28·32·64 / 모바일 12·12·24.
+            모바일 아래 24는 아트보드(고정 높이라 0)와 다른 의도된 값 — 마지막 내용과 하단 탭 사이 여백.
+            [data-main-flush](수강 계획)에서는 여백·간격 0, 최대 폭 없음.
+            모바일 가터 12(v2). 아직 옮기지 않은 화면의 v1 띠(-mx-5, 가터 20 기준)가 8px 넘치므로
+            모바일에서는 가로 넘침을 잘라 띠가 화면 끝에 맞게 한다. clip은 스크롤 컨테이너를 만들지 않아 sticky가 유지된다. */}
+        <main className="flex w-full max-w-[2400px] flex-col gap-3 px-3 pt-3 pb-6 max-md:overflow-x-clip md:gap-5 md:px-8 md:pt-7 md:pb-16 has-[[data-main-flush]]:max-w-none has-[[data-main-flush]]:gap-0 has-[[data-main-flush]]:p-0">
           <ErrorBoundary>
             <OnboardingGuard>{children}<GuestPlanImportPrompt /></OnboardingGuard>
           </ErrorBoundary>
@@ -672,56 +556,39 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <nav
         aria-label="하단 탭"
         data-mobile-tabbar
-        className="fixed inset-x-0 bottom-0 z-40 grid h-[84px] grid-cols-4 gap-1 border-t border-line bg-white px-2 pt-1.5 pb-6 md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 grid h-[84px] grid-cols-4 gap-1 border-t border-line bg-surface px-2 pt-1.5 pb-6 md:hidden"
       >
-        {mobileTabs.map((tab) => {
+        {[...primaryNavigation, menuNavItem].map((tab) => {
           const Icon = tab.icon;
-          const active = matchesPath(pathname, tab.href);
+          const isMenuTab = tab.href === menuNavItem.href;
+          const current = isMenuTab ? isMenuPage : matchesPath(pathname, tab.href);
+          // '전체' 칸은 그 안 항목들의 화면(프로필·도움말 등)에서도 활성으로 보인다.
+          const active = isMenuTab ? isAllMenuActive : current;
           return (
             <Link
               key={tab.href}
               href={tab.href}
-              aria-current={active ? 'page' : undefined}
+              aria-current={current ? 'page' : undefined}
+              onClick={isMenuTab ? handleMenuTabClick : undefined}
               className={cn(
-                'flex min-h-[52px] flex-col items-center justify-center gap-1 text-[12px] transition-colors duration-150',
-                active ? 'font-semibold text-ink' : 'font-medium text-ink-2'
+                'flex min-h-[52px] flex-col items-center justify-center gap-[3px] text-[12px]',
+                active ? 'font-bold text-navy' : 'font-medium text-ink-2'
               )}
             >
-              <Icon aria-hidden="true" className="h-[22px] w-[22px]" strokeWidth={2} />
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'inline-flex h-7 w-[54px] items-center justify-center rounded-full',
+                  active && 'bg-accent-pill'
+                )}
+              >
+                <Icon className="h-[22px] w-[22px]" strokeWidth={2} />
+              </span>
               {tab.name}
             </Link>
           );
         })}
-        <button
-          ref={allMenuTriggerRef}
-          type="button"
-          onClick={() => setAllMenuOpen((open) => !open)}
-          aria-haspopup="dialog"
-          aria-expanded={allMenuOpen}
-          className={cn(
-            'flex min-h-[52px] flex-col items-center justify-center gap-1 text-[12px] transition-colors duration-150',
-            isAllMenuActive || allMenuOpen ? 'font-semibold text-ink' : 'font-medium text-ink-2'
-          )}
-        >
-          <Menu aria-hidden="true" className="h-[22px] w-[22px]" strokeWidth={2} />
-          전체
-        </button>
       </nav>
-
-      {allMenuOpen && (
-        <AllMenuSheet
-          onClose={closeAllMenu}
-          triggerRef={allMenuTriggerRef}
-          isGuest={isGuest}
-          userName={user?.name}
-          departmentName={departmentName}
-          isProfileActive={isProfileActive}
-          items={secondaryItems}
-          activeHref={activeSecondaryHref}
-          onLogin={loginWithGoogle}
-          onLogout={logout}
-        />
-      )}
 
       {/* Toast Notifications */}
       <Toast />

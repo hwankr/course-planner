@@ -11,5 +11,5 @@ export function safeCallbackUrl(value: string | null | undefined): string {
 
 export function isPublicPage(pathname: string): boolean {
   return ['/help', '/patch-notes', '/privacy', '/terms'].some(path => pathname === path || pathname.startsWith(path + '/'))
-    || pathname === '/calendar' || pathname === '/statistics';
+    || pathname === '/calendar' || pathname === '/statistics' || pathname === '/menu';
 }

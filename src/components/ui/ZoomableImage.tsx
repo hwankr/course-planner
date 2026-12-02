@@ -15,7 +15,7 @@ interface ZoomableImageProps {
   sizes?: string;
 }
 
-/** 도움말 스크린샷: 테두리 1px Line2, 모서리 0, 누르면 전체 화면으로 확대 */
+/** 도움말 스크린샷 (v2): 1px Line 테두리, 둥글기 12, 누르면 전체 화면으로 확대 */
 export default function ZoomableImage({
   src,
   alt,
@@ -62,7 +62,7 @@ export default function ZoomableImage({
         type="button"
         onClick={() => setIsOpen(true)}
         aria-label={`${alt} 확대 보기`}
-        className="group relative block w-full cursor-zoom-in border border-line-2 bg-white p-0 text-left"
+        className="group relative block w-full cursor-zoom-in overflow-hidden rounded-[12px] border border-line bg-surface p-0 text-left"
       >
         <Image
           src={src}
@@ -74,7 +74,7 @@ export default function ZoomableImage({
         />
         <span
           aria-hidden="true"
-          className="absolute right-0 bottom-0 bg-ink/80 px-2 py-1 text-[12px] leading-4 font-medium text-white transition-opacity duration-150 ease-out md:opacity-0 md:group-hover:opacity-100 md:group-focus-visible:opacity-100"
+          className="absolute right-2 bottom-2 rounded-[7px] bg-ink/80 px-2 py-1 text-[12px] leading-4 font-semibold text-white transition-opacity duration-150 ease-out md:opacity-0 md:group-hover:opacity-100 md:group-focus-visible:opacity-100"
         >
           <span className="md:hidden">탭하여 확대</span>
           <span className="hidden md:inline">클릭하여 확대</span>
