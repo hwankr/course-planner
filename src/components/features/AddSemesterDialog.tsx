@@ -1,10 +1,9 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Button } from '@/components/ui/Button';
-import { cn } from '@/lib/utils';
+import { Button, Notice, SegmentedControl } from '@/components/ui';
 import type { Term } from '@/types';
-import { useDialogFocus } from './useDialogFocus';
+import { PlannerDialog, PlannerDialogBody, PlannerDialogFooter, PlannerDialogHeader, focusSelector } from './PlannerDialog';
 
 interface AddSemesterDialogProps {
   isOpen: boolean;
@@ -12,7 +11,15 @@ interface AddSemesterDialogProps {
   onAdd: (year: number, term: Term) => void;
   existingSemesters: Array<{ year: number; term: Term }>;
   isLoading?: boolean;
+  /** 열 때 미리 고를 학기 (로드맵의 빈 학기 칸에서 열었을 때). 없으면 마지막 학기 다음 학기 */
+  initialSemester?: { year: number; term: Term } | null;
 }
+
+const YEAR_OPTIONS = [1, 2, 3, 4, 5, 6].map((grade) => ({ value: grade, label: `${grade}학년` }));
+const TERM_OPTIONS = [
+  { value: 'spring' as Term, label: '1학기' },
+  { value: 'fall' as Term, label: '2학기' },
+];
 
 export function AddSemesterDialog({
   isOpen,
@@ -20,12 +27,17 @@ export function AddSemesterDialog({
   onAdd,
   existingSemesters,
   isLoading = false,
+  initialSemester = null,
 }: AddSemesterDialogProps) {
   const [year, setYear] = useState<number>(new Date().getFullYear());
   const [term, setTerm] = useState<Term>('spring');
 
   // Smart defaults algorithm
   const calculateDefaults = useCallback(() => {
+    if (initialSemester) {
+      return { year: initialSemester.year, term: initialSemester.term };
+    }
+
     if (existingSemesters.length === 0) {
       return {
         year: 1,
@@ -46,7 +58,7 @@ export function AddSemesterDialog({
     } else {
       return { year: Math.min(last.year + 1, 6), term: 'spring' as Term };
     }
-  }, [existingSemesters]);
+  }, [existingSemesters, initialSemester]);
 
   // Apply defaults once per opening; background refetches must not reset a selection.
   const wasOpen = useRef(false);
@@ -67,10 +79,6 @@ export function AddSemesterDialog({
     (s) => s.year === year && s.term === term
   );
 
-  // 포커스 관리 + Escape 닫기. Escape는 document 단계에서 먼저 처리해 planner의 window Escape(학기 선택 해제)보다 앞선다.
-  const dialogRef = useRef<HTMLDivElement>(null);
-  useDialogFocus(dialogRef, isOpen, { onEscape: onClose });
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!isDuplicate && !isLoading) {
@@ -78,105 +86,79 @@ export function AddSemesterDialog({
     }
   };
 
-  const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.target === e.currentTarget) {
-      onClose();
-    }
-  };
-
   if (!isOpen) return null;
 
-  const optionClass = (selected: boolean) =>
-    cn(
-      'h-11 border-b-2 px-0.5 text-[15px] transition-colors duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-40',
-      selected ? 'border-primary font-semibold text-primary' : 'border-transparent font-medium text-ink-2 hover:text-ink'
-    );
-
+  // 포커스 관리 + Escape 닫기는 PlannerDialog(useDialogFocus)가 맡는다.
+  // Escape는 document 단계에서 먼저 처리해 planner의 window Escape(학기 선택 해제)보다 앞선다.
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      onClick={handleBackdropClick}
+    <PlannerDialog
+      onClose={onClose}
+      labelledBy="add-semester-title"
+      closeOnBackdrop
+      // 연 버튼을 쓸 수 없을 때(화면을 돌려 배치가 바뀜): 같은 학기의 빈 칸 '추가'(추가됐으면 그 학기 머리 · '과목 추가') → 같은 역할의 '학기 추가'
+      fallbackFocus={
+        initialSemester
+          ? [
+              focusSelector('add-semester', initialSemester),
+              focusSelector('semester-head', initialSemester),
+              focusSelector('semester-add-course', initialSemester),
+              focusSelector('add-semester', null),
+              focusSelector('add-semester'),
+            ]
+          : [focusSelector('add-semester', null), focusSelector('add-semester')]
+      }
     >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="add-semester-title"
-        className="w-full max-w-md rounded-none border border-line-2 bg-white px-6 pt-6 pb-5 shadow-float"
-      >
-        <h2 id="add-semester-title" className="m-0 text-[18px] leading-[26px] font-bold tracking-[-0.02em] text-ink">
-          학기 추가
-        </h2>
-
-        <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-6">
+      <PlannerDialogHeader id="add-semester-title" title="학기 추가" description="계획에 넣을 학기를 고르세요." />
+      <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+        <PlannerDialogBody className="flex flex-col gap-5">
           {/* Grade Year Selector */}
-          <fieldset className="m-0 border-0 p-0">
-            <legend className="mb-1 p-0 text-[13px] leading-[18px] font-semibold text-ink-2">학년</legend>
-            <div className="flex gap-3 border-b border-line sm:gap-5">
-              {[1, 2, 3, 4, 5, 6].map((grade) => (
-                <button
-                  key={grade}
-                  type="button"
-                  onClick={() => setYear(grade)}
-                  disabled={isLoading}
-                  aria-pressed={year === grade}
-                  className={optionClass(year === grade)}
-                >
-                  {grade}학년
-                </button>
-              ))}
-            </div>
-          </fieldset>
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[13px] leading-[18px] font-semibold text-ink">학년</span>
+            <SegmentedControl
+              aria-label="학년"
+              options={YEAR_OPTIONS.map((o) => ({ ...o, disabled: isLoading }))}
+              value={year}
+              onChange={setYear}
+              fullWidth
+            />
+          </div>
 
           {/* Term Selector */}
-          <fieldset className="m-0 border-0 p-0">
-            <legend className="mb-1 p-0 text-[13px] leading-[18px] font-semibold text-ink-2">학기</legend>
-            <div className="flex gap-3 border-b border-line sm:gap-5">
-              {(['spring', 'fall'] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setTerm(t)}
-                  disabled={isLoading}
-                  aria-pressed={term === t}
-                  className={optionClass(term === t)}
-                >
-                  {t === 'spring' ? '1학기' : '2학기'}
-                </button>
-              ))}
-            </div>
-          </fieldset>
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[13px] leading-[18px] font-semibold text-ink">학기</span>
+            <SegmentedControl
+              aria-label="학기"
+              options={TERM_OPTIONS.map((o) => ({ ...o, disabled: isLoading }))}
+              value={term}
+              onChange={setTerm}
+              fullWidth
+            />
+          </div>
 
           {/* Duplicate Warning */}
           {isDuplicate && (
-            <p role="alert" className="m-0 text-[13px] leading-[18px] font-medium text-negative">
+            <Notice tone="negative" role="alert">
               {year}학년 {term === 'spring' ? '1학기' : '2학기'}는 이미 추가되어 있습니다.
-            </p>
+            </Notice>
           )}
+        </PlannerDialogBody>
 
-          {/* Action Buttons */}
-          <div className="flex items-center justify-end gap-2 pt-1">
-            <Button
-              type="button"
-              variant="text"
-              onClick={onClose}
-              disabled={isLoading}
-              className="h-12"
-            >
-              취소
-            </Button>
-            <Button
-              type="submit"
-              size="lg"
-              disabled={isDuplicate || isLoading}
-              isLoading={isLoading}
-              className="min-w-[120px]"
-            >
-              추가
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
+        {/* Action Buttons */}
+        <PlannerDialogFooter>
+          <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={isLoading}>
+            취소
+          </Button>
+          <Button
+            type="submit"
+            size="lg"
+            disabled={isDuplicate || isLoading}
+            isLoading={isLoading}
+            className="min-w-[112px]"
+          >
+            추가
+          </Button>
+        </PlannerDialogFooter>
+      </form>
+    </PlannerDialog>
   );
 }

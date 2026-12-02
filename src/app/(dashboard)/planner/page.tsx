@@ -5,19 +5,27 @@ import { DndContext, DragOverlay, pointerWithin, closestCenter, useSensor, useSe
 import { useQueryClient } from '@tanstack/react-query';
 import { useMyPlan, useAddCourse, useRemoveCourse, useMoveCourse, useAddSemester, useRemoveSemester, useClearSemester, useResetPlan } from '@/hooks/usePlans';
 import { usePlannerExport } from '@/hooks/usePlannerExport';
-import { ChevronRight, Download, Plus } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { useGuestStore } from '@/stores/guestStore';
 import { useGuestPlanStore } from '@/stores/guestPlanStore';
 import { useUpdateCourseStatus } from '@/hooks/useCourseStatus';
 import { usePlanStore } from '@/stores/planStore';
 import { useAutoScrollOnDrag, smoothScrollTo } from '@/hooks/useAutoScrollOnDrag';
 import { CourseCard } from '@/components/features/CourseCard';
-import { SemesterColumn } from '@/components/features/SemesterColumn';
-import { SEMESTER_META_WRAP_CLASS, SemesterMeta } from '@/components/features/SemesterMeta';
 import { CourseCatalog } from '@/components/features/CourseCatalog';
 import { AddSemesterDialog } from '@/components/features/AddSemesterDialog';
 import { RequirementsSummary } from '@/components/features/RequirementsSummary';
-import { Button, PageHeader, SectionHeader } from '@/components/ui';
+import {
+  ConfirmDialog,
+  focusIdentity,
+  focusSelector,
+  focusTarget,
+  returnPlannerFocus,
+  semesterFocusFallbacks,
+  usePlannerFocusHold,
+} from '@/components/features/PlannerDialog';
+import { SemesterConfirmContext, getSemesterConfirmText, type SemesterConfirmRequest } from '@/components/features/SemesterColumn';
+import { Button } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { DEFAULT_CURRICULUM_YEAR } from '@/lib/constants';
 import type { Term, ICourse, RequirementCategory } from '@/types';
@@ -32,6 +40,9 @@ import { useDepartments } from '@/hooks/useOnboarding';
 import { useGuestProfileStore } from '@/stores/guestProfileStore';
 import Link from 'next/link';
 import * as Sentry from '@sentry/nextjs';
+import { PlannerRoadmap } from './_components/PlannerRoadmap';
+import { MobileAllSemesters, MobileSemesterView } from './_components/MobileSemesterView';
+import { pickDefaultSlot, sameSlot, type SemesterSlot } from './_lib/roadmap';
 
 // Custom collision detection: pointerWithin first, then closestCenter excluding source container
 const smartCollision: CollisionDetection = (args) => {
@@ -62,26 +73,6 @@ function useIsDesktop() {
     () => window.matchMedia(DESKTOP_QUERY).matches,
     () => true
   );
-}
-
-type YearSemester = { courses: Array<{ credits: number; status: 'planned' | 'enrolled' | 'completed' | 'failed' }> };
-
-/** 학년 머리줄 메타: "24학점 · 수강중 15 · 예정 9" / "21학점 · 모두 이수" */
-function getYearMeta(semesters: YearSemester[]) {
-  const courses = semesters.flatMap((s) => s.courses);
-  const sum = (status: string) => courses.filter((c) => c.status === status).reduce((t, c) => t + c.credits, 0);
-  const parts = [`${courses.reduce((t, c) => t + c.credits, 0)}학점`];
-  if (courses.length > 0 && courses.every((c) => c.status === 'completed')) {
-    parts.push('모두 이수');
-  } else {
-    const enrolled = sum('enrolled');
-    const planned = sum('planned');
-    const failed = courses.filter((c) => c.status === 'failed').length;
-    if (enrolled) parts.push(`수강중 ${enrolled}`);
-    if (planned) parts.push(`예정 ${planned}`);
-    if (failed) parts.push(`재수강 ${failed}과목`);
-  }
-  return parts.join(' · ');
 }
 
 const FOCUSABLE_SELECTOR =
@@ -126,8 +117,19 @@ export default function PlannerPage() {
   // 모바일: 선택 학기 화면 ↔ 전체 학기 목록, 과목 리스트 바텀 시트
   const [mobileShowAll, setMobileShowAll] = useState(false);
   const [isCatalogSheetOpen, setIsCatalogSheetOpen] = useState(false);
+  // 모바일에서 보고 있는 학기 칸 (아직 계획에 없는 학기일 수도 있다).
+  // 계획을 처음 읽을 때 한 번 기본 학기로 정하고, 이후에는 사용자가 학년·학기를 고르거나
+  // 보던 학기가 삭제되거나 새 학기를 추가했을 때만 바꾼다 (과목 상태를 바꿔도 보는 학기는 그대로).
+  const [mobileView, setMobileView] = useState<SemesterSlot | null>(null);
+  // mobileView 를 마지막으로 맞춘 계획의 학기 목록 ("1-spring,1-fall,…") — 보던 학기가 삭제됐는지 알아보는 데 쓴다
+  const [mobileViewPlanKeys, setMobileViewPlanKeys] = useState<string | null>(null);
 
   const [isAddSemesterOpen, setIsAddSemesterOpen] = useState(false);
+  // 학기 추가 대화상자를 열 때 미리 고를 학기 (로드맵의 빈 칸에서 열었을 때)
+  const [addSemesterInitial, setAddSemesterInitial] = useState<SemesterSlot | null>(null);
+  const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
+  // 학기 비우기·삭제 확인: 학기 메뉴 대신 화면이 한 자리에서 그려 회전(로드맵 ↔ 모바일 학기 화면)에도 닫히지 않게 한다
+  const [semesterConfirm, setSemesterConfirm] = useState<SemesterConfirmRequest | null>(null);
   const [semesterYearFilter, setSemesterYearFilter] = useState<number | null>(null);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [activeDragData, setActiveDragData] = useState<{
@@ -144,14 +146,16 @@ export default function PlannerPage() {
     useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } }),
   );
-  const requirementsSummaryRef = useRef<HTMLDivElement>(null);
-  const semesterGridRef = useRef<HTMLDivElement>(null);
+  const semesterGridRef = useRef<HTMLElement>(null);
   const courseCatalogRef = useRef<HTMLDivElement>(null);
   const catalogSheetTriggerRef = useRef<HTMLButtonElement>(null);
   const scrollBackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const exportRef = useRef<HTMLDivElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
   const semesterYearFilterRef = useRef<number | null>(null);
+  // 학기 추가 성공 뒤: 새 학기가 계획에 들어오고 대화상자가 닫히면 그 학기를 선택하고 머리로 포커스를 옮긴다
+  const pendingAddedSlotRef = useRef<SemesterSlot | null>(null);
+  const focusAddedSlotRef = useRef<SemesterSlot | null>(null);
 
   // Guest plan store - use serialized selector for stable reference
   const guestActivePlanJson = useGuestPlanStore((s) => {
@@ -176,6 +180,9 @@ export default function PlannerPage() {
 
   // Zustand store
   const { activePlan, setActivePlan, addCourseToSemester, removeCourseFromSemester, clearSemester, moveCourse, focusedSemester, toggleFocusedSemester, setFocusedSemester } = usePlanStore();
+
+  // 학기 삭제 · 비우기 · 초기화를 확정한 뒤의 포커스: 결과가 activePlan 에 반영된 렌더(실패면 되돌린 렌더)에서 다시 고른다
+  const beginFocusHold = usePlannerFocusHold(activePlan);
 
   // Export hook
   const { exportAsPng, exportAsPdf, isExporting } = usePlannerExport({
@@ -444,6 +451,7 @@ export default function PlannerPage() {
     const sheet = courseCatalogRef.current;
     if (!sheet) return;
     const trigger = catalogSheetTriggerRef.current;
+    const triggerIdentity = trigger ? focusIdentity(trigger) : '';
     const getFocusables = () =>
       Array.from(sheet.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
         (el) => el.getClientRects().length > 0
@@ -453,8 +461,8 @@ export default function PlannerPage() {
     (search ?? getFocusables()[0] ?? sheet).focus();
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      // 시트 안에 열린 모달이 있으면 그 모달이 Tab을 가둔다
-      if (e.key !== 'Tab' || sheet.querySelector('[aria-modal="true"]')) return;
+      // 시트에서 연 모달(커스텀 과목 등, body로 포털됨)이 떠 있으면 그 모달이 Tab을 가둔다
+      if (e.key !== 'Tab' || Array.from(document.querySelectorAll('[aria-modal="true"]')).some((el) => el !== sheet)) return;
       const items = getFocusables();
       if (items.length === 0) {
         e.preventDefault();
@@ -475,7 +483,12 @@ export default function PlannerPage() {
     document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
-      if (trigger?.isConnected) trigger.focus();
+      // 닫히면 '과목 추가'로. 화면을 돌려 시트가 사라졌으면 대화상자와 같은 순서로(지금 보이는 '과목 추가' · '커스텀 과목 만들기' …)
+      returnPlannerFocus({
+        opener: trigger,
+        openerIdentity: triggerIdentity,
+        fallbacks: [focusSelector('semester-add-course'), focusSelector('custom-course')],
+      });
     };
   }, [isCatalogSheetShown]);
 
@@ -500,13 +513,29 @@ export default function PlannerPage() {
     };
   }, []);
 
+  // 학기 추가 성공 뒤 새 학기로 포커스 (handleAddSemesterSubmit 이 예약): 새 학기가 그려진 렌더에서
+  // 로드맵·전체 학기 목록은 그 학기 머리, 모바일 학기 화면은 그 학기의 '과목 추가'로 옮긴다.
+  // (빈 칸 '추가'로 열었으면 그 트리거가 새 학기로 바뀌어 사라지므로 대화상자의 트리거 복귀를 쓸 수 없다)
+  useEffect(() => {
+    const slot = focusAddedSlotRef.current;
+    if (!slot) return;
+    const head = semesterGridRef.current?.querySelector<HTMLElement>(`[data-semester-head="${slot.year}-${slot.term}"]`);
+    const target = head ?? catalogSheetTriggerRef.current;
+    if (!target) return;
+    focusAddedSlotRef.current = null;
+    target.focus(); // 화면 밖이면 브라우저가 보이는 곳으로 스크롤한다
+  });
+
   // Clear focus if focused semester no longer exists
   useEffect(() => {
     if (focusedSemester && activePlan) {
       const exists = activePlan.semesters.some(
         (s) => s.year === focusedSemester.year && s.term === focusedSemester.term
       );
-      if (!exists) {
+      // 방금 추가해 아직 계획에 반영되기 전인 학기는 지우지 않는다
+      if (exists) {
+        if (sameSlot(pendingAddedSlotRef.current, focusedSemester)) pendingAddedSlotRef.current = null;
+      } else if (!sameSlot(pendingAddedSlotRef.current, focusedSemester)) {
         setFocusedSemester(null);
       }
     }
@@ -518,51 +547,33 @@ export default function PlannerPage() {
     return activePlan.semesters.flatMap((sem) => sem.courses.map((c) => c.id));
   }, [activePlan]);
 
-  // Group semesters by year for compact layout
-  const semestersByYear = useMemo(() => {
-    if (!activePlan) return new Map<number, Array<{ year: number; term: Term; courses: Array<{
-      id: string;
-      code: string;
-      name: string;
-      credits: number;
-      category?: 'major_required' | 'major_compulsory' | 'major_elective' | 'general_required' | 'general_elective' | 'free_elective' | 'teaching';
-      status: 'planned' | 'enrolled' | 'completed' | 'failed';
-    }> }>>();
-    const map = new Map<number, typeof activePlan.semesters>();
-    for (const sem of activePlan.semesters) {
-      if (!map.has(sem.year)) map.set(sem.year, []);
-      map.get(sem.year)!.push(sem);
-    }
-    return map;
-  }, [activePlan]);
-
-  const filteredSemestersByYear = useMemo(() => {
-    if (!semesterYearFilter) return semestersByYear;
-    const filtered = new Map() as typeof semestersByYear;
-    const yearData = semestersByYear.get(semesterYearFilter);
-    if (yearData) {
-      filtered.set(semesterYearFilter, yearData);
-    }
-    return filtered;
-  }, [semestersByYear, semesterYearFilter]);
+  // 학년 필터: 그 학년의 학기가 모두 사라졌으면 '전체'로 본다
+  const effectiveYearFilter =
+    semesterYearFilter && activePlan?.semesters.some((s) => s.year === semesterYearFilter) ? semesterYearFilter : null;
 
   // Handle reset plan
   const handleResetPlan = useCallback(async () => {
     if (!activePlan) return;
-    const confirmed = window.confirm('모든 학기와 과목이 삭제됩니다. 계획을 초기화하시겠습니까?');
-    if (!confirmed) return;
+    // 학기가 모두 없어진 렌더에서 포커스를 다시 고른다(실패하면 확인 대화상자가 남는다)
+    const focusHold = beginFocusHold(
+      (plan, outcome) => outcome === 'failed' || !plan || plan.semesters.length === 0,
+      [focusSelector('reset-plan')]
+    );
 
     try {
       await resetPlanMutation.mutateAsync(activePlan.id);
+      setIsResetConfirmOpen(false);
       useToastStore.getState().addToast({
         message: '계획이 초기화되었습니다.',
         type: 'info',
         duration: 3000,
       });
+      focusHold.finish('done');
     } catch (error) {
+      focusHold.finish('failed');
       Sentry.captureException(error);
     }
-  }, [activePlan, resetPlanMutation]);
+  }, [activePlan, resetPlanMutation, beginFocusHold]);
 
   // Handle drag start - track active drag for DragOverlay
   const handleDragStart = useCallback((event: DragStartEvent) => {
@@ -590,6 +601,14 @@ export default function PlannerPage() {
   // Handle adding a new semester
   const handleAddSemester = () => {
     if (!activePlan) return;
+    setAddSemesterInitial(null);
+    setIsAddSemesterOpen(true);
+  };
+
+  // 로드맵·모바일의 빈 학기 칸: 그 학기를 미리 고른 채로 학기 추가 대화상자를 연다
+  const handleAddSlot = (slot: SemesterSlot) => {
+    if (!activePlan) return;
+    setAddSemesterInitial(slot);
     setIsAddSemesterOpen(true);
   };
 
@@ -601,6 +620,13 @@ export default function PlannerPage() {
         year,
         term,
       });
+      // 디자인 addSemester: 새 학기를 선택(focused)하고 학년 필터는 '전체'로, 모바일은 그 학기를 보여 준다
+      const slot = { year, term };
+      pendingAddedSlotRef.current = slot;
+      focusAddedSlotRef.current = slot;
+      setSemesterYearFilter(null);
+      setMobileView(slot);
+      setFocusedSemester(slot);
       setIsAddSemesterOpen(false);
     } catch (error) {
       Sentry.captureException(error);
@@ -826,17 +852,25 @@ export default function PlannerPage() {
   const handleDeleteSemester = useCallback(
     async (year: number, term: Term) => {
       if (!activePlan) return;
+      // 삭제가 목록에 반영된 렌더에서 포커스를 다시 고른다 — 그 자리에 생긴 빈 칸 '추가'가 먼저.
+      // 실패하면 목록은 그대로이고, 원래 학기의 조작으로 돌아간다.
+      const focusHold = beginFocusHold(
+        (plan, outcome) => outcome === 'failed' || !plan?.semesters.some((s) => s.year === year && s.term === term),
+        semesterFocusFallbacks('delete', { year, term }, 'cancel')
+      );
       try {
         await removeSemesterMutation.mutateAsync({
           planId: activePlan.id,
           year,
           term,
         });
+        focusHold.finish('done');
       } catch (error) {
+        focusHold.finish('failed');
         Sentry.captureException(error);
       }
     },
-    [activePlan, removeSemesterMutation]
+    [activePlan, removeSemesterMutation, beginFocusHold]
   );
 
   // Handle clear semester (remove all courses but keep semester)
@@ -849,6 +883,16 @@ export default function PlannerPage() {
         (s) => s.year === year && s.term === term
       );
       const savedCourses = semester?.courses ? [...semester.courses] : [];
+
+      // 과목이 비워진 렌더(실패면 되돌린 과목이 다시 그려진 렌더)에서 포커스를 다시 고른다
+      const focusHold = beginFocusHold(
+        (plan, outcome) => {
+          const now = plan?.semesters.find((s) => s.year === year && s.term === term);
+          if (!now) return true;
+          return outcome === 'done' ? now.courses.length === 0 : now.courses.length > 0 || savedCourses.length === 0;
+        },
+        semesterFocusFallbacks('clear', { year, term }, 'cancel')
+      );
 
       // Optimistic update
       clearSemester(year, term);
@@ -864,6 +908,7 @@ export default function PlannerPage() {
             term,
           });
         }
+        focusHold.finish('done');
       } catch (error) {
         // Rollback: re-add saved courses
         const planStore = usePlanStore.getState();
@@ -877,10 +922,11 @@ export default function PlannerPage() {
             }
           }
         }
+        focusHold.finish('failed');
         Sentry.captureException(error);
       }
     },
-    [activePlan, clearSemester, clearSemesterMutation, isGuest]
+    [activePlan, clearSemester, clearSemesterMutation, isGuest, beginFocusHold]
   );
 
   // Handle click-to-add course to focused semester
@@ -945,7 +991,6 @@ export default function PlannerPage() {
   const handleSemesterFocus = useCallback(
     (year: number, term: Term) => {
       toggleFocusedSemester(year, term);
-      setSemesterYearFilter(year);
     },
     [toggleFocusedSemester]
   );
@@ -989,8 +1034,8 @@ export default function PlannerPage() {
   // Loading state
   if (planLoading) {
     return (
-      <div role="status" aria-label="계획을 불러오는 중" className="flex min-h-[400px] items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-line-2 border-t-primary" />
+      <div data-main-flush role="status" aria-label="계획을 불러오는 중" className="flex min-h-[400px] items-center justify-center">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-line border-t-accent" />
       </div>
     );
   }
@@ -998,8 +1043,8 @@ export default function PlannerPage() {
   // Error state
   if (planError) {
     return (
-      <div role="alert" className="flex min-h-[400px] flex-col items-center justify-center gap-4 text-center">
-        <p className="m-0 text-[15px] font-medium text-negative">계획을 불러오는데 실패했습니다.</p>
+      <div data-main-flush role="alert" className="flex min-h-[400px] flex-col items-center justify-center gap-4 px-5 text-center">
+        <p className="m-0 text-[15px] font-medium text-negative-strong">계획을 불러오는데 실패했습니다.</p>
         <Button size="lg" onClick={() => window.location.reload()}>다시 시도</Button>
       </div>
     );
@@ -1015,83 +1060,121 @@ export default function PlannerPage() {
       {secondaryLabel && <> · {secondaryLabel}</>} · {requirementYear}년 졸업 요건 기준
     </>
   ) : (
-    <Link href="/profile" className="font-semibold text-primary hover:text-primary-hover">
+    <Link href="/profile" className="font-semibold text-accent underline-offset-2 hover:text-accent-hover hover:underline">
+      학과를 설정해주세요
+    </Link>
+  );
+  const mobileCaption = departmentName ? (
+    <>
+      {departmentName}
+      {secondaryLabel && <> · {secondaryLabel}</>} · {requirementYear}년 요건 기준
+    </>
+  ) : (
+    <Link href="/profile" className="font-semibold text-accent">
       학과를 설정해주세요
     </Link>
   );
 
-  const showMobileFocused = !useDesktopLayout && !!focusedSemester && !mobileShowAll;
-  const focusedSemesterData = focusedSemester && activePlan
-    ? activePlan.semesters.find((s) => s.year === focusedSemester.year && s.term === focusedSemester.term)
-    : undefined;
+  const roadmapSemesters = activePlan?.semesters ?? [];
+  // 모바일 보는 학기 고정: 계획을 처음 읽었을 때 기본 칸(수강중·예정이 있는 학기)으로 한 번 정하고,
+  // 보던 학기가 계획에서 사라졌을 때(삭제·초기화)만 다시 고른다. 과목 상태 변경으로는 바뀌지 않는다.
+  // (렌더 중 이전 값과 비교해 바로 고치는 방식 — 효과를 거치지 않아 잘못된 학기가 한 번도 그려지지 않는다)
+  const planKeys = activePlan ? activePlan.semesters.map((s) => `${s.year}-${s.term}`).join(',') : null;
+  if (activePlan && planKeys !== mobileViewPlanKeys) {
+    setMobileViewPlanKeys(planKeys);
+    const viewKey = mobileView && `${mobileView.year}-${mobileView.term}`;
+    const viewWasInPlan = !!viewKey && (mobileViewPlanKeys ?? '').split(',').includes(viewKey);
+    const viewInPlan = !!mobileView && activePlan.semesters.some((s) => sameSlot(s, mobileView));
+    if (!mobileView || (viewWasInPlan && !viewInPlan)) {
+      setMobileView(pickDefaultSlot(activePlan.semesters));
+    }
+  }
+  // 모바일에서 보고 있는 학기: 선택된 학기 → 보는 칸 → (첫 렌더) 기본 칸
+  const mobileSlot: SemesterSlot = focusedSemester
+    ? { year: focusedSemester.year, term: focusedSemester.term }
+    : mobileView ?? pickDefaultSlot(roadmapSemesters);
 
-  const yearTabs = semestersByYear.size > 0 && (
-    <div
-      data-export-ignore
-      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line"
-    >
-      <div role="group" aria-label="학년 필터" className="-mb-px flex gap-6 overflow-x-auto">
-        {[null, ...Array.from(semestersByYear.keys()).sort()].map((y) => {
-          const active = semesterYearFilter === y;
-          return (
-            <button
-              key={y ?? 'all'}
-              type="button"
-              onClick={() => setSemesterYearFilter(y)}
-              aria-pressed={active}
-              className={cn(
-                'h-11 shrink-0 border-b-2 px-0.5 text-[15px] transition-colors duration-150 ease-out',
-                active ? 'border-ink font-semibold text-ink' : 'border-transparent font-medium text-ink-2 hover:text-ink'
-              )}
-            >
-              {y ? `${y}학년` : '전체'}
-            </button>
-          );
-        })}
-      </div>
-      <span className="hidden pb-2 text-[13px] leading-[18px] text-ink-2 sm:inline md:pb-0">
-        학기 이름을 누르면 선택, 상태를 누르면 예정 ↔ 이수
-      </span>
+  const handleMobileViewChange = (slot: SemesterSlot) => {
+    setMobileView(slot);
+    const exists = roadmapSemesters.some((s) => sameSlot(s, slot));
+    setFocusedSemester(exists ? slot : null);
+  };
+
+  const exportControl = (placement: 'header' | 'toolbar') => (
+    <div ref={exportMenuRef} className="relative">
+      <Button
+        variant={placement === 'header' ? 'outline' : 'text'}
+        onClick={() => {
+          if (isGuest) {
+            useToastStore.getState().addToast({
+              message: '로그인 후 이용할 수 있는 기능입니다.',
+              type: 'info',
+              duration: 3000,
+            });
+            return;
+          }
+          setShowExportMenu(!showExportMenu);
+        }}
+        disabled={isExporting}
+        aria-haspopup="menu"
+        aria-expanded={showExportMenu}
+        className={placement === 'header' ? 'h-[38px]' : 'h-11'}
+      >
+        {isExporting ? (
+          <>
+            <span aria-hidden="true" className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-line border-t-ink" />
+            내보내는 중...
+          </>
+        ) : (
+          <>
+            <Download aria-hidden="true" className="h-4 w-4" strokeWidth={2} />
+            내보내기
+          </>
+        )}
+      </Button>
+      {showExportMenu && (
+        <div
+          role="menu"
+          aria-label="내보내기 형식"
+          className={cn(
+            'absolute z-50 min-w-[168px] rounded-[12px] border border-line bg-surface p-1 shadow-float',
+            placement === 'header' ? 'top-full right-0 mt-1' : 'bottom-full left-0 mb-1'
+          )}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className="flex h-10 w-full items-center rounded-[8px] px-3 text-left text-[14px] font-medium text-ink hover:bg-fill max-md:h-11"
+            onClick={() => { exportAsPng(); setShowExportMenu(false); }}
+          >
+            PNG 이미지
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="flex h-10 w-full items-center rounded-[8px] px-3 text-left text-[14px] font-medium text-ink hover:bg-fill max-md:h-11"
+            onClick={() => { exportAsPdf(); setShowExportMenu(false); }}
+          >
+            PDF 문서
+          </button>
+        </div>
+      )}
     </div>
   );
 
-  const yearBlocks = Array.from(filteredSemestersByYear.entries()).map(([year, semesters]) => (
-    <div key={year} className="flex flex-col gap-4">
-      <SectionHeader title={`${year}학년`} meta={getYearMeta(semesters)} />
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))] gap-x-10 gap-y-6">
-        {semesters.map((semester) => (
-          <SemesterColumn
-            key={`${semester.year}-${semester.term}`}
-            semester={semester}
-            isFocused={focusedSemester?.year === semester.year && focusedSemester?.term === semester.term}
-            onFocus={() => {
-              handleSemesterFocus(semester.year, semester.term);
-              setMobileShowAll(false);
-            }}
-            onRemoveCourse={(courseId) => handleRemoveCourse(semester.year, semester.term, courseId)}
-            onDelete={() => handleDeleteSemester(semester.year, semester.term)}
-            onClear={() => handleClearSemester(semester.year, semester.term)}
-            onStatusChange={handleStatusChange}
-            focusHint={useDesktopLayout ? undefined : '과목 추가를 누르면 여기에 추가돼요'}
-          />
-        ))}
-      </div>
-    </div>
-  ));
-
-  const addSemesterButton = (
-    <button
-      type="button"
-      data-export-ignore
-      onClick={handleAddSemester}
-      className="inline-flex h-11 items-center gap-1.5 self-start text-[15px] font-semibold text-ink transition-colors duration-150 ease-out hover:text-primary"
+  const resetButton = (placement: 'header' | 'toolbar') => (
+    <Button
+      variant="textDanger"
+      onClick={() => setIsResetConfirmOpen(true)}
+      isLoading={resetPlanMutation.isPending}
+      {...focusTarget('reset-plan')}
+      className={placement === 'header' ? 'h-[38px]' : 'h-11'}
     >
-      <Plus aria-hidden="true" className="h-4 w-4" strokeWidth={2.5} />
-      학기 추가
-    </button>
+      초기화
+    </Button>
   );
 
-  const renderCatalog = (headerAction?: React.ReactNode) => (
+  const renderCatalog = (headerAction?: React.ReactNode, className?: string) => (
     <CourseCatalog
       planCourseIds={planCourseIds}
       onClickAdd={handleClickAdd}
@@ -1099,129 +1182,76 @@ export default function PlannerPage() {
       focusedSemester={focusedSemester}
       isAddingCourse={addCourseMutation.isPending}
       headerAction={headerAction}
-      className="h-full"
+      className={className}
     />
   );
 
+  const semesterHandlers = {
+    onRemoveCourse: handleRemoveCourse,
+    onDeleteSemester: handleDeleteSemester,
+    onClearSemester: handleClearSemester,
+    onStatusChange: handleStatusChange,
+  };
+
   return (
-    <div className="flex flex-col">
-      <PageHeader
-        title="수강 계획"
-        description={headerCaption}
-        className="pb-6 md:pb-7"
-        actions={hasSemesters ? (
-          <>
-            <div ref={exportMenuRef} className="relative">
-              <Button
-                variant="text"
-                size="sm"
-                onClick={() => {
-                  if (isGuest) {
-                    useToastStore.getState().addToast({
-                      message: '로그인 후 이용할 수 있는 기능입니다.',
-                      type: 'info',
-                      duration: 3000,
-                    });
-                    return;
-                  }
-                  setShowExportMenu(!showExportMenu);
-                }}
-                disabled={isExporting}
-                aria-haspopup="menu"
-                aria-expanded={showExportMenu}
-                className="-ml-2.5 h-11 md:ml-0 md:h-9"
-              >
-                {isExporting ? (
-                  <>
-                    <span aria-hidden="true" className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-line-2 border-t-ink" />
-                    내보내는 중...
-                  </>
-                ) : (
-                  <>
-                    <Download aria-hidden="true" className="h-4 w-4" />
-                    내보내기
-                  </>
-                )}
-              </Button>
-              {showExportMenu && (
-                <div
-                  role="menu"
-                  className="absolute top-full left-0 z-50 mt-1 min-w-[160px] rounded-none border border-line-2 bg-white py-1.5 shadow-float sm:right-0 sm:left-auto"
-                >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="flex h-10 w-full items-center px-3.5 text-left text-[14px] font-medium text-ink transition-colors duration-150 ease-out hover:bg-fill"
-                    onClick={() => { exportAsPng(); setShowExportMenu(false); }}
-                  >
-                    PNG 이미지
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="flex h-10 w-full items-center px-3.5 text-left text-[14px] font-medium text-ink transition-colors duration-150 ease-out hover:bg-fill"
-                    onClick={() => { exportAsPdf(); setShowExportMenu(false); }}
-                  >
-                    PDF 문서
-                  </button>
+    // 학기 메뉴의 비우기·삭제 확인은 이 화면이 그린다 (SemesterConfirmContext)
+    <SemesterConfirmContext.Provider value={setSemesterConfirm}>
+      <div ref={exportRef} data-main-flush data-planner-root className="flex min-w-0 flex-col bg-surface">
+        {/* ── Main: 머리(제목 줄 + 졸업 요약) · Mobile: 요약 면만 (화면 제목은 셸의 상단바가 그린다) ──
+            화면을 돌려 레이아웃이 바뀌어도 요약(과 열어 둔 요건 편집 대화상자)이 다시 만들어지지 않도록
+            같은 header 안 같은 자리에 두고, 모바일에서는 header 상자만 없앤다(display: contents). */}
+        <header
+          className={
+            useDesktopLayout ? 'flex flex-col gap-6 border-b border-line bg-surface px-8 pt-[22px] pb-[26px]' : 'contents'
+          }
+        >
+          {useDesktopLayout && (
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
+              <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                <h1 className="m-0 text-[20px] leading-7 font-bold tracking-[-0.02em] text-ink">수강 계획</h1>
+                <p className="m-0 text-[14px] leading-5 text-ink-2">{headerCaption}</p>
+              </div>
+              {hasSemesters && (
+                <div data-export-ignore className="flex flex-wrap items-center gap-1.5">
+                  {exportControl('header')}
+                  {resetButton('header')}
                 </div>
               )}
             </div>
-            <Button
-              variant="textDanger"
-              size="sm"
-              onClick={handleResetPlan}
-              isLoading={resetPlanMutation.isPending}
-              className="h-11 md:h-9"
-            >
-              초기화
-            </Button>
-          </>
-        ) : undefined}
-      />
+          )}
+          <RequirementsSummary
+            layout={useDesktopLayout ? 'desktop' : 'mobile'}
+            caption={useDesktopLayout ? undefined : mobileCaption}
+          />
+        </header>
 
-      {/* Drag and Drop Context */}
-      {activePlan && (
-        <DndContext
-          sensors={sensors}
-          collisionDetection={smartCollision}
-          onDragStart={handleDragStart}
-          onDragEnd={handleDragEnd}
-        >
-          <div ref={exportRef} className="flex flex-col bg-white">
-            {/* Export-only header (visible only during capture) */}
-            {isExporting && (
-              <div className="flex flex-col gap-1.5 pb-7">
-                <h1 className="m-0 text-[26px] leading-[34px] font-bold tracking-[-0.02em] text-ink">수강 계획</h1>
-                {departmentName && (
-                  <p className="m-0 text-[14px] leading-5 text-ink-2">
-                    {departmentName}
-                    {secondaryLabel && <> · {secondaryLabel}</>} · {requirementYear}년 졸업 요건 기준
-                  </p>
-                )}
-              </div>
-            )}
-
-            {/* Requirements Summary */}
-            <div ref={requirementsSummaryRef}>
-              <RequirementsSummary />
-            </div>
-
+        {/* Drag and Drop Context */}
+        {activePlan && (
+          <DndContext
+            sensors={sensors}
+            collisionDetection={smartCollision}
+            onDragStart={handleDragStart}
+            onDragEnd={handleDragEnd}
+          >
             {useDesktopLayout ? (
-              <div className="flex flex-col xl:flex-row xl:items-start">
-                {/* Semester Grid */}
-                <section
+              // ≥1024: 로드맵 | 과목 리스트(오른쪽, 위에 붙음) · 768–1023: 과목 리스트(고정 높이)가 위, 로드맵이 아래
+              <div className="flex min-w-0 flex-col lg:flex-row lg:items-stretch">
+                <PlannerRoadmap
                   ref={semesterGridRef}
-                  aria-label="학기별 계획"
-                  className="flex min-w-0 flex-col gap-9 pt-6 xl:flex-[999_1_560px] xl:pr-10"
-                >
-                  {yearTabs}
-                  {yearBlocks}
-                  {!hasSemesters && (
-                    <p className="m-0 text-[15px] font-medium text-ink-2">아직 학기가 없어요. 학기를 추가해 계획을 시작하세요.</p>
+                  semesters={roadmapSemesters}
+                  focusedSemester={focusedSemester}
+                  yearFilter={effectiveYearFilter}
+                  onYearFilterChange={setSemesterYearFilter}
+                  onFocusSemester={handleSemesterFocus}
+                  onAddSlot={handleAddSlot}
+                  onAddSemester={handleAddSemester}
+                  emptyNotice={!hasSemesters && (
+                    <p className="m-0 text-[14px] leading-5 text-ink-2">
+                      아직 학기가 없어요. 1학년 1학기부터 추가해 계획을 시작하세요.
+                    </p>
                   )}
-                  {addSemesterButton}
-                </section>
+                  {...semesterHandlers}
+                />
 
                 {/* Course Catalog */}
                 <aside
@@ -1230,83 +1260,58 @@ export default function PlannerPage() {
                   aria-label="과목 리스트"
                   style={{ scrollMarginTop: '72px' }}
                   className={cn(
-                    'order-first flex h-[560px] min-w-0 flex-col border-b border-line-2 pt-6 pb-6',
-                    'xl:sticky xl:top-0 xl:order-none xl:h-auto xl:max-h-screen xl:max-w-[340px] xl:flex-[1_1_300px] xl:border-b-0 xl:border-l xl:border-line xl:pb-6 xl:pl-8',
+                    'order-first flex h-[560px] min-w-0 flex-col border-b border-line bg-surface px-8 pt-5 pb-5',
+                    'lg:order-none lg:h-auto lg:w-[clamp(280px,22%,360px)] lg:shrink-0 lg:border-b-0 lg:border-l lg:px-0 lg:py-0',
                     isExporting && 'hidden'
                   )}
                 >
-                  {renderCatalog()}
+                  <div className="flex min-h-0 flex-1 flex-col lg:sticky lg:top-0 lg:max-h-dvh lg:px-5 lg:pt-[22px] lg:pb-8">
+                    {renderCatalog(undefined, 'min-h-0 flex-1')}
+                  </div>
                 </aside>
               </div>
             ) : (
               <>
-                <div aria-hidden="true" className="-mx-5 h-2.5 bg-fill" />
-
-                {showMobileFocused && focusedSemester ? (
-                  <section ref={semesterGridRef} aria-labelledby="m-sem" className="flex flex-col pt-2">
-                    <div className="flex min-h-12 items-center justify-between gap-3 py-1">
-                      <h2 id="m-sem" className="m-0 min-w-0 text-[16px] leading-6 font-bold text-ink">
-                        {focusedSemester.year}학년 {focusedSemester.term === 'spring' ? '1학기' : '2학기'}
-                        <SemesterMeta courses={focusedSemesterData?.courses ?? []} className={SEMESTER_META_WRAP_CLASS} />
-                      </h2>
-                      <button
-                        type="button"
-                        onClick={() => setMobileShowAll(true)}
-                        className="-mr-1 inline-flex h-11 shrink-0 items-center gap-0.5 pl-2 text-[13px] font-semibold text-ink-2 transition-colors duration-150 ease-out hover:text-ink"
-                      >
-                        전체 학기
-                        <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.5} />
-                      </button>
-                    </div>
-                    {focusedSemesterData && (
-                      <SemesterColumn
-                        semester={focusedSemesterData}
-                        isFocused
-                        showHeader={false}
-                        rowSize="tall"
-                        onRemoveCourse={(courseId) => handleRemoveCourse(focusedSemesterData.year, focusedSemesterData.term, courseId)}
-                        onDelete={() => handleDeleteSemester(focusedSemesterData.year, focusedSemesterData.term)}
-                        onClear={() => handleClearSemester(focusedSemesterData.year, focusedSemesterData.term)}
-                        onStatusChange={handleStatusChange}
-                      />
-                    )}
-                    <button
-                      ref={catalogSheetTriggerRef}
-                      type="button"
-                      onClick={() => setIsCatalogSheetOpen(true)}
-                      aria-haspopup="dialog"
-                      className="inline-flex h-[52px] items-center gap-1.5 self-start text-left text-[15px] font-semibold text-primary transition-colors duration-150 ease-out hover:text-primary-hover"
-                    >
-                      <Plus aria-hidden="true" className="h-4 w-4" strokeWidth={2.5} />
-                      과목 추가
-                    </button>
-                  </section>
+                {mobileShowAll ? (
+                  <MobileAllSemesters
+                    ref={semesterGridRef}
+                    semesters={roadmapSemesters}
+                    focusedSemester={focusedSemester}
+                    onPickSemester={(slot) => {
+                      setMobileView(slot);
+                      setFocusedSemester(slot);
+                      setMobileShowAll(false);
+                    }}
+                    onAddSemester={handleAddSemester}
+                    {...semesterHandlers}
+                  />
                 ) : (
-                  <section ref={semesterGridRef} aria-labelledby="m-sem" className="flex flex-col gap-7 pt-2">
-                    <div className="flex flex-col">
-                      <div className="flex h-12 items-center justify-between gap-3">
-                        <h2 id="m-sem" className="m-0 text-[16px] leading-6 font-bold text-ink">전체 학기</h2>
-                        {focusedSemester && (
-                          <button
-                            type="button"
-                            onClick={() => setMobileShowAll(false)}
-                            className="-mr-1 h-11 shrink-0 pl-2 text-[13px] font-semibold text-primary transition-colors duration-150 ease-out hover:text-primary-hover"
-                          >
-                            {focusedSemester.year}학년 {focusedSemester.term === 'spring' ? '1학기' : '2학기'}로
-                          </button>
-                        )}
-                      </div>
-                      <p className="m-0 text-[13px] leading-[18px] text-ink-2">
-                        학기 이름을 눌러 과목을 추가할 학기를 고르세요. 상태를 누르면 예정 ↔ 이수로 바뀌어요.
-                      </p>
+                  <MobileSemesterView
+                    ref={semesterGridRef}
+                    semesters={roadmapSemesters}
+                    view={mobileSlot}
+                    onViewChange={handleMobileViewChange}
+                    catalogTriggerRef={catalogSheetTriggerRef}
+                    onOpenCatalog={() => {
+                      setFocusedSemester(mobileSlot);
+                      setIsCatalogSheetOpen(true);
+                    }}
+                    onAddSlot={handleAddSlot}
+                    {...semesterHandlers}
+                  />
+                )}
+
+                {/* 화면 도구: 전체 학기 ↔ 학기별 보기 · 내보내기 · 초기화 */}
+                {hasSemesters && (
+                  <div data-export-ignore className="flex flex-wrap items-center justify-between gap-x-2 border-t border-line px-2 py-1">
+                    <Button variant="text" onClick={() => setMobileShowAll(!mobileShowAll)} className="h-11 text-accent">
+                      {mobileShowAll ? '학기별로 보기' : '전체 학기 보기'}
+                    </Button>
+                    <div className="flex items-center gap-1">
+                      {exportControl('toolbar')}
+                      {resetButton('toolbar')}
                     </div>
-                    {yearTabs}
-                    {yearBlocks}
-                    {!hasSemesters && (
-                      <p className="m-0 text-[15px] font-medium text-ink-2">아직 학기가 없어요. 학기를 추가해 계획을 시작하세요.</p>
-                    )}
-                    {addSemesterButton}
-                  </section>
+                  </div>
                 )}
 
                 {/* Course Catalog bottom sheet */}
@@ -1316,7 +1321,7 @@ export default function PlannerPage() {
                       aria-hidden="true"
                       onClick={() => setIsCatalogSheetOpen(false)}
                       className={cn(
-                        'fixed inset-0 z-50 bg-black/30 transition-opacity duration-200 ease-out',
+                        'fixed inset-0 z-50 bg-ink/40 transition-opacity duration-200 ease-out',
                         activeDragData && 'opacity-0'
                       )}
                     />
@@ -1326,47 +1331,78 @@ export default function PlannerPage() {
                       aria-modal="true"
                       aria-label="과목 리스트"
                       tabIndex={-1}
-                      className="fixed inset-x-0 bottom-0 z-50 outline-none flex h-[85dvh] flex-col rounded-none border-t border-line-2 bg-white px-5 pt-5 pb-[max(16px,env(safe-area-inset-bottom))] shadow-float"
+                      className="fixed inset-x-0 bottom-0 z-50 flex h-[85dvh] flex-col rounded-t-[16px] border-t border-line bg-surface px-4 pt-4 pb-[max(16px,env(safe-area-inset-bottom))] shadow-float outline-none"
                     >
                       {renderCatalog(
-                        <button
-                          type="button"
-                          onClick={() => setIsCatalogSheetOpen(false)}
-                          className="-my-3 -mr-2 h-11 px-2 text-[14px] font-semibold text-ink transition-colors duration-150 ease-out hover:text-primary"
-                        >
+                        <Button variant="text" onClick={() => setIsCatalogSheetOpen(false)} className="-my-2 -mr-2 h-11">
                           닫기
-                        </button>
+                        </Button>,
+                        'h-full'
                       )}
                     </div>
                   </>
                 )}
               </>
             )}
-          </div>
-          <DragOverlay>
-            {activeDragData ? (
-              <div className="pointer-events-none w-[300px] max-w-[85vw]">
-                <CourseCard
-                  course={activeDragData.course as Record<string, unknown> & { code: string; name: string; credits: number }}
-                  floating
-                />
-              </div>
-            ) : null}
-          </DragOverlay>
-        </DndContext>
-      )}
+            <DragOverlay>
+              {activeDragData ? (
+                <div className="pointer-events-none h-full w-full">
+                  <CourseCard
+                    course={activeDragData.course as Record<string, unknown> & { code: string; name: string; credits: number }}
+                    variant={activeDragData.type === 'semester' && useDesktopLayout ? 'block' : 'row'}
+                    floating
+                  />
+                </div>
+              ) : null}
+            </DragOverlay>
+          </DndContext>
+        )}
 
-      {/* Add Semester Dialog */}
-      {activePlan && (
-        <AddSemesterDialog
-          isOpen={isAddSemesterOpen}
-          onClose={() => setIsAddSemesterOpen(false)}
-          onAdd={handleAddSemesterSubmit}
-          existingSemesters={activePlan.semesters.map(s => ({ year: s.year, term: s.term }))}
-          isLoading={addSemesterMutation.isPending}
-        />
-      )}
+        {/* Add Semester Dialog */}
+        {activePlan && (
+          <AddSemesterDialog
+            isOpen={isAddSemesterOpen}
+            onClose={() => setIsAddSemesterOpen(false)}
+            onAdd={handleAddSemesterSubmit}
+            existingSemesters={activePlan.semesters.map(s => ({ year: s.year, term: s.term }))}
+            isLoading={addSemesterMutation.isPending}
+            initialSemester={addSemesterInitial}
+          />
+        )}
 
-    </div>
+        {/* 학기 비우기·삭제 확인 */}
+        {semesterConfirm && (
+          <ConfirmDialog
+            idPrefix="semester-confirm"
+            {...getSemesterConfirmText(semesterConfirm.action, semesterConfirm.title, semesterConfirm.courseCount)}
+            // 연 버튼을 쓸 수 없을 때(화면을 돌려 배치가 바뀜 · 확정으로 사라짐): 같은 학기의 조작 → (삭제 뒤) 그 자리의 빈 칸 '추가' 등
+            fallbackFocus={semesterFocusFallbacks(semesterConfirm.action, semesterConfirm.slot, 'cancel')}
+            confirmFallbackFocus={semesterFocusFallbacks(semesterConfirm.action, semesterConfirm.slot, 'confirm')}
+            onCancel={() => setSemesterConfirm(null)}
+            onConfirm={() => {
+              const { slot, action } = semesterConfirm;
+              setSemesterConfirm(null);
+              if (action === 'clear') void handleClearSemester(slot.year, slot.term);
+              else void handleDeleteSemester(slot.year, slot.term);
+            }}
+          />
+        )}
+
+        {/* 계획 초기화 확인 */}
+        {isResetConfirmOpen && (
+          <ConfirmDialog
+            idPrefix="reset-plan"
+            title="계획을 초기화할까요?"
+            description="모든 학기와 과목이 삭제됩니다."
+            confirmLabel="초기화"
+            onConfirm={handleResetPlan}
+            onCancel={() => setIsResetConfirmOpen(false)}
+            // 초기화하면 학기가 없어져 '초기화' 버튼도 사라진다 → 빈 칸 '1학년 1학기 추가' 등 학기 추가
+            fallbackFocus={[focusSelector('reset-plan'), focusSelector('add-semester')]}
+            isLoading={resetPlanMutation.isPending}
+          />
+        )}
+      </div>
+    </SemesterConfirmContext.Provider>
   );
 }

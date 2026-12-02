@@ -1,9 +1,11 @@
 'use client';
 
+import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
 import { useDroppable, useDraggable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
+import { MoreHorizontal } from 'lucide-react';
 import { CourseCard } from './CourseCard';
-import { SEMESTER_META_WRAP_CLASS, SemesterMeta } from './SemesterMeta';
+import { ConfirmDialog, focusTarget, returnPlannerFocus, semesterFocusFallbacks } from './PlannerDialog';
 import { usePlanStore } from '@/stores/planStore';
 import { cn } from '@/lib/utils';
 
@@ -31,45 +33,283 @@ interface SemesterColumnProps {
   onStatusChange?: (courseId: string, newStatus: CourseStatus) => void;
   /** false면 머리줄을 그리지 않는다 (모바일 선택 학기 화면이 자체 머리줄을 가짐) */
   showHeader?: boolean;
-  /** 과목 행 높이: default 52 · tall 56 (모바일) */
+  /** 호환용: tall 은 variant="list" 와 같다 */
   rowSize?: 'default' | 'tall';
-  /** 선택된 학기 안내 문구 */
+  /**
+   * roadmap: Main 학기 패널 (과목 블록, 선택되면 1.5px Accent 링)
+   * list: Mobile 과목 행 목록 (행 사이 6)
+   */
+  variant?: 'roadmap' | 'list';
+  /** 선택된 학기 안내 문구 (디자인: "여기에 추가돼요") */
   focusHint?: string;
+}
+
+function termLabelOf(term: string) {
+  return term === 'spring' ? '1학기' : '2학기';
+}
+
+/** 학기 상태 (디자인 stateOf) */
+function semesterState(courses: Array<{ status: CourseStatus }>) {
+  if (courses.length === 0) return null;
+  if (courses.every((c) => c.status === 'completed')) return '이수';
+  if (courses.some((c) => c.status === 'enrolled')) return '수강중';
+  if (courses.some((c) => c.status === 'failed')) return '재수강 있음';
+  return '예정';
 }
 
 function DraggableSemesterCourse({
   course,
   containerId,
-  rowSize,
+  variant,
   onRemove,
   onStatusChange,
 }: {
   course: SemesterColumnProps['semester']['courses'][number];
   containerId: string;
-  rowSize: 'default' | 'tall';
+  variant: 'block' | 'row';
   onRemove: () => void;
   onStatusChange?: (courseId: string, newStatus: CourseStatus) => void;
 }) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
+  const { listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: course.id,
     data: { containerId, course, type: 'semester' },
   });
 
   return (
+    // 끌기는 마우스(8px 이동)·터치(길게 누르기)로만 켜진다 — 키보드 센서가 없으므로 끌기 래퍼는 탭 정지점이 아니다.
+    // 키보드로는 블록 안의 상태 버튼·빼기 버튼을 쓴다.
     <div
       ref={setNodeRef}
-      {...attributes}
       {...listeners}
-      className={isDragging ? 'opacity-40' : ''}
+      className={cn(isDragging && 'opacity-40', variant === 'block' ? 'cursor-grab active:cursor-grabbing' : '')}
       // 평소엔 세로 스와이프를 브라우저 스크롤에 맡기고, 길게 눌러 드래그가 켜진 뒤에만 막는다
       style={{ transform: CSS.Translate.toString(transform), touchAction: isDragging ? 'none' : 'pan-y' }}
     >
-      <CourseCard
-        course={course}
-        size={rowSize}
-        onRemove={onRemove}
-        onStatusChange={onStatusChange}
-      />
+      <CourseCard course={course} variant={variant} onRemove={onRemove} onStatusChange={onStatusChange} />
+    </div>
+  );
+}
+
+export type SemesterConfirmAction = 'clear' | 'delete';
+
+export interface SemesterConfirmRequest {
+  slot: { year: number; term: 'spring' | 'fall' };
+  action: SemesterConfirmAction;
+  title: string;
+  courseCount: number;
+}
+
+/**
+ * 학기 비우기·삭제 확인을 화면(수강 계획 페이지)이 한 자리에서 그리게 하는 통로.
+ * 화면을 돌려 로드맵 ↔ 모바일 학기 화면이 바뀌어도 열어 둔 확인 대화상자가 닫히지 않는다.
+ * 제공되지 않으면 SemesterMenu 가 확인 대화상자를 직접 그린다.
+ */
+export const SemesterConfirmContext = createContext<((request: SemesterConfirmRequest) => void) | null>(null);
+
+/** 확인 대화상자 문구 (메뉴가 직접 그릴 때와 화면이 그릴 때 같게) */
+export function getSemesterConfirmText(action: SemesterConfirmAction, title: string, courseCount: number) {
+  return action === 'clear'
+    ? {
+        title: `${title}를 비울까요?`,
+        description: `이 학기의 모든 과목(${courseCount}개)을 계획에서 뺍니다.`,
+        confirmLabel: '비우기',
+      }
+    : {
+        title: `${title}를 삭제할까요?`,
+        description: `이 학기에 과목 ${courseCount}개가 있습니다. 학기와 과목이 모두 삭제됩니다.`,
+        confirmLabel: '삭제',
+      };
+}
+
+/**
+ * 학기 관리: 비우기 · 삭제 (확인 대화상자를 거친다).
+ * menu: ⋯ 버튼 + 메뉴 (로드맵 학기 패널 · 모바일 전체 학기) / inline: 글자 버튼 두 개 (모바일 선택 학기 화면)
+ */
+export function SemesterMenu({
+  title,
+  slot,
+  courseCount,
+  onClear,
+  onDelete,
+  size = 'lg',
+  presentation = 'menu',
+}: {
+  title: string;
+  /** 이 학기 — 있으면 확인 대화상자를 SemesterConfirmContext(화면)에 맡긴다 */
+  slot?: { year: number; term: 'spring' | 'fall' };
+  courseCount: number;
+  onClear?: () => void;
+  onDelete?: () => void;
+  size?: 'sm' | 'lg';
+  presentation?: 'menu' | 'inline';
+}) {
+  const [open, setOpen] = useState(false);
+  const [confirm, setConfirm] = useState<SemesterConfirmAction | null>(null);
+  const requestConfirm = useContext(SemesterConfirmContext);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+  const confirmId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent | TouchEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', handler);
+    document.addEventListener('touchstart', handler);
+    // 첫 메뉴 항목으로 포커스
+    wrapRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    return () => {
+      document.removeEventListener('mousedown', handler);
+      document.removeEventListener('touchstart', handler);
+    };
+  }, [open]);
+
+  const close = (focusTrigger = true) => {
+    setOpen(false);
+    if (focusTrigger) triggerRef.current?.focus();
+  };
+
+  const handleMenuKeyDown = (e: React.KeyboardEvent) => {
+    const items = Array.from(wrapRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+    const index = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === 'Escape') {
+      // 화면의 Escape(학기 선택 해제)보다 먼저 처리한다
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      items[(index + 1) % items.length]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(index - 1 + items.length) % items.length]?.focus();
+    } else if (e.key === 'Tab') {
+      setOpen(false);
+    }
+  };
+
+  const run = (action: 'clear' | 'delete') => {
+    if (action === 'delete' && courseCount === 0) {
+      // 빈 학기는 확인 없이 지운다. 포커스는 ⋯(인라인이면 누른 버튼)에 둔 채, 학기가 사라지면
+      // 확인을 거친 삭제와 같은 순서(그 자리의 빈 칸 '추가' 등)로 옮긴다 — 문서 처음(body)으로 떨어지지 않게.
+      close(presentation === 'menu');
+      const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      onDelete?.();
+      if (slot) returnPlannerFocus({ opener, fallbacks: semesterFocusFallbacks('delete', slot, 'confirm') });
+      return;
+    }
+    // 확인 대화상자가 닫히면 포커스가 ⋯ 버튼(인라인이면 누른 버튼)으로 돌아가도록 먼저 옮겨 둔다
+    if (presentation === 'menu') close(true);
+    if (requestConfirm && slot) {
+      requestConfirm({ slot, action, title, courseCount });
+      return;
+    }
+    setConfirm(action);
+  };
+
+  const hasClear = !!onClear && courseCount > 0;
+  if (!hasClear && !onDelete) return null;
+
+  const confirmDialog = confirm && (
+    <ConfirmDialog
+      idPrefix={confirmId}
+      {...getSemesterConfirmText(confirm, title, courseCount)}
+      fallbackFocus={slot && semesterFocusFallbacks(confirm, slot, 'cancel')}
+      confirmFallbackFocus={slot && semesterFocusFallbacks(confirm, slot, 'confirm')}
+      onCancel={() => setConfirm(null)}
+      onConfirm={() => {
+        const action = confirm;
+        setConfirm(null);
+        if (action === 'clear') onClear?.();
+        else onDelete?.();
+      }}
+    />
+  );
+
+  if (presentation === 'inline') {
+    const inlineClass = 'h-11 rounded-[10px] px-3 text-[14px] font-semibold hover:bg-fill';
+    return (
+      <div data-export-ignore className="flex items-center justify-end gap-1">
+        {hasClear && (
+          <button
+            type="button"
+            onClick={() => run('clear')}
+            aria-label={`${title} 비우기`}
+            {...(slot && focusTarget('semester-clear', slot))}
+            className={cn(inlineClass, 'text-ink-2 hover:text-ink')}
+          >
+            학기 비우기
+          </button>
+        )}
+        {onDelete && (
+          <button
+            type="button"
+            onClick={() => run('delete')}
+            aria-label={`${title} 삭제`}
+            {...(slot && focusTarget('semester-delete', slot))}
+            className={cn(inlineClass, 'text-negative-strong')}
+          >
+            학기 삭제
+          </button>
+        )}
+        {confirmDialog}
+      </div>
+    );
+  }
+
+  return (
+    <div ref={wrapRef} data-export-ignore className="relative shrink-0">
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        aria-label={`${title} 관리`}
+        {...(slot && focusTarget('semester-menu', slot))}
+        className={cn(
+          'inline-flex items-center justify-center rounded-[8px] text-ink-2 hover:bg-fill hover:text-ink',
+          size === 'sm'
+            ? 'h-7 w-7 opacity-0 group-hover/sem:opacity-100 group-focus-within/sem:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100'
+            : 'h-11 w-11'
+        )}
+      >
+        <MoreHorizontal aria-hidden="true" className="h-4 w-4" strokeWidth={2.25} />
+      </button>
+      {open && (
+        <div
+          id={menuId}
+          role="menu"
+          aria-label={`${title} 관리`}
+          onKeyDown={handleMenuKeyDown}
+          className="absolute top-full right-0 z-30 mt-1 flex min-w-[148px] flex-col rounded-[12px] border border-line bg-surface p-1.5 shadow-float"
+        >
+          {hasClear && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => run('clear')}
+              className="flex h-10 items-center rounded-[8px] px-3 text-left text-[14px] font-medium whitespace-nowrap text-ink hover:bg-fill max-md:h-11"
+            >
+              학기 비우기
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => run('delete')}
+              className="flex h-10 items-center rounded-[8px] px-3 text-left text-[14px] font-medium whitespace-nowrap text-negative-strong hover:bg-fill max-md:h-11"
+            >
+              학기 삭제
+            </button>
+          )}
+        </div>
+      )}
+      {confirmDialog}
     </div>
   );
 }
@@ -84,116 +324,143 @@ export function SemesterColumn({
   onStatusChange,
   showHeader = true,
   rowSize = 'default',
-  focusHint = '과목 리스트에서 + 를 누르면 여기에 추가돼요',
+  variant: variantProp,
+  focusHint = '여기에 추가돼요',
 }: SemesterColumnProps) {
   const isExporting = usePlanStore((s) => s.isExporting);
   const droppableId = `semester-${semester.year}-${semester.term}`;
-  const termLabel = semester.term === 'spring' ? '1학기' : '2학기';
+  const termLabel = termLabelOf(semester.term);
   const title = `${semester.year}학년 ${termLabel}`;
   const focused = isFocused && !isExporting;
+  const variant = variantProp ?? (rowSize === 'tall' ? 'list' : 'roadmap');
 
   const { setNodeRef, isOver } = useDroppable({ id: droppableId });
 
-  const handleClear = () => {
-    if (!onClear) return;
-    if (window.confirm(`이 학기의 모든 과목(${semester.courses.length}개)을 제거하시겠습니까?`)) {
-      onClear();
-    }
-  };
+  const total = semester.courses.reduce((sum, c) => sum + c.credits, 0);
+  const count = semester.courses.length;
+  const state = semesterState(semester.courses);
+  const meta = `${total}학점 · ${count}과목`;
+  const headAria = [title, meta, state].filter(Boolean).join(', ');
 
-  const handleDelete = () => {
-    if (!onDelete) return;
-    if (semester.courses.length > 0) {
-      if (window.confirm(`이 학기에 ${semester.courses.length}개의 과목이 있습니다. 정말 삭제하시겠습니까?`)) {
-        onDelete();
-      }
-    } else {
-      onDelete();
-    }
-  };
-
-  const actionClass =
-    'h-11 px-1.5 text-[12px] font-semibold text-ink-2 transition-[color,opacity] duration-150 ease-out hover:text-negative focus-visible:opacity-100 md:h-8 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/sem:opacity-100 [@media(hover:hover)]:group-focus-within/sem:opacity-100';
-
-  const actions = !isExporting && (onClear || onDelete) && (
-    <div data-export-ignore className="flex shrink-0 items-center">
-      {onClear && semester.courses.length > 0 && (
-        <button type="button" onClick={handleClear} className={actionClass} aria-label={`${title} 비우기`}>
-          비우기
-        </button>
-      )}
-      {onDelete && (
-        <button type="button" onClick={handleDelete} className={actionClass} aria-label={`${title} 삭제`}>
-          삭제
-        </button>
-      )}
-    </div>
+  const menu = !isExporting && showHeader && (onClear || onDelete) && (
+    <SemesterMenu
+      title={title}
+      slot={{ year: semester.year, term: semester.term }}
+      courseCount={count}
+      onClear={onClear}
+      onDelete={onDelete}
+      size={variant === 'roadmap' ? 'sm' : 'lg'}
+    />
   );
 
+  const courses = semester.courses.map((course) => (
+    <DraggableSemesterCourse
+      key={course.id}
+      course={course}
+      containerId={droppableId}
+      variant={variant === 'roadmap' ? 'block' : 'row'}
+      onRemove={() => onRemoveCourse(course.id)}
+      onStatusChange={onStatusChange}
+    />
+  ));
+
+  if (variant === 'roadmap') {
+    return (
+      <div
+        ref={setNodeRef}
+        className={cn(
+          'group/sem flex min-w-0 flex-col gap-1 rounded-[11px] p-[3px]',
+          focused ? 'shadow-[0_0_0_1.5px_var(--color-accent)]' : 'shadow-[0_0_0_1.5px_transparent]',
+          isOver && 'bg-fill'
+        )}
+      >
+        {showHeader && (
+          <div className="flex items-start gap-0.5">
+            <button
+              type="button"
+              onClick={onFocus}
+              aria-pressed={focused}
+              aria-label={headAria}
+              title={headAria}
+              data-semester-head={`${semester.year}-${semester.term}`}
+              {...focusTarget('semester-head', semester)}
+              className={cn(
+                'flex min-h-[46px] min-w-0 flex-1 cursor-pointer flex-col justify-center gap-px rounded-[8px] px-1.5 py-1 text-left hover:bg-fill',
+                focused ? 'text-accent' : 'text-ink'
+              )}
+            >
+              <span className="text-[14px] leading-5 font-bold">{termLabel}</span>
+              {/* 디자인대로 학점만 보인다 (과목 수·상태는 aria-label · title 로) */}
+              <span className={cn('truncate text-[12px] leading-4 font-medium', focused ? 'text-accent' : 'text-ink-2')}>
+                {total}학점
+              </span>
+            </button>
+            {menu && <div className="pt-1">{menu}</div>}
+          </div>
+        )}
+
+        {courses}
+
+        {count === 0 && (
+          <span className="flex min-h-[46px] items-center px-1.5 text-[12px] leading-4 text-ink-2">아직 과목이 없어요</span>
+        )}
+
+        {focused && showHeader && (
+          <span
+            data-export-ignore
+            className="flex min-h-[46px] items-center justify-center rounded-[8px] border-[1.5px] border-dashed border-accent p-1 text-center text-[12px] leading-4 font-semibold text-accent"
+          >
+            {focusHint}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  // list (모바일)
   return (
     <div
       ref={setNodeRef}
-      className={cn(
-        'group/sem flex min-w-0 flex-col transition-colors duration-150 ease-out',
-        isOver && 'bg-fill'
-      )}
+      className={cn('flex min-w-0 flex-col gap-1.5 rounded-[12px]', isOver && 'bg-fill')}
     >
       {showHeader && (
-        <div
-          className={cn(
-            'flex items-center gap-2 border-b',
-            focused ? 'border-b-2 border-primary' : 'border-line-3'
-          )}
-        >
+        <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={onFocus}
             aria-pressed={focused}
+            aria-label={headAria}
+            data-semester-head={`${semester.year}-${semester.term}`}
+            {...focusTarget('semester-head', semester)}
             className={cn(
-              'flex min-h-10 min-w-0 flex-1 items-baseline justify-between gap-3 pt-2.5 pb-1.5 text-left transition-colors duration-150 ease-out',
-              focused ? 'text-primary' : 'text-ink hover:text-primary'
+              'flex min-h-12 min-w-0 flex-1 cursor-pointer flex-col justify-center gap-px rounded-[10px] px-1 text-left hover:bg-fill',
+              focused ? 'text-accent' : 'text-ink'
             )}
           >
-            <span className="min-w-0 text-[15px] leading-5 font-bold">
-              {title}
-              <SemesterMeta courses={semester.courses} className={SEMESTER_META_WRAP_CLASS} />
+            <span className="text-[16px] leading-6 font-bold">{title}</span>
+            <span className={cn('truncate text-[12px] leading-4', focused ? 'text-accent' : 'text-ink-2')}>
+              {[meta, state].filter(Boolean).join(' · ')}
             </span>
-            {focused && <span className="shrink-0 text-[12px] font-semibold text-primary">선택됨</span>}
           </button>
-          {actions}
+          {menu}
         </div>
       )}
 
-      {semester.courses.map((course) => (
-        <DraggableSemesterCourse
-          key={course.id}
-          course={course}
-          containerId={droppableId}
-          rowSize={rowSize}
-          onRemove={() => onRemoveCourse(course.id)}
-          onStatusChange={onStatusChange}
+      {courses}
+
+      {count === 0 && (
+        <p className="m-0 flex min-h-11 items-center text-[14px] text-ink-2">아직 과목이 없어요</p>
+      )}
+
+      {!showHeader && !isExporting && (onClear || onDelete) && (
+        <SemesterMenu
+          title={title}
+          slot={{ year: semester.year, term: semester.term }}
+          courseCount={count}
+          onClear={onClear}
+          onDelete={onDelete}
+          presentation="inline"
         />
-      ))}
-
-      {semester.courses.length === 0 && (
-        <div
-          className={cn(
-            'flex items-center border-b border-line text-[13px] text-ink-2',
-            rowSize === 'tall' ? 'h-14' : 'h-[52px]'
-          )}
-        >
-          아직 과목이 없어요
-        </div>
-      )}
-
-      {focused && showHeader && (
-        <span data-export-ignore className="inline-flex h-11 items-center text-[13px] font-semibold text-primary">
-          {focusHint}
-        </span>
-      )}
-
-      {!showHeader && actions && (
-        <div className="flex justify-end pt-1">{actions}</div>
       )}
     </div>
   );

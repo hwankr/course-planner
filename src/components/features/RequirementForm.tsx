@@ -2,8 +2,8 @@
 
 import { useId, useState } from 'react';
 import Link from 'next/link';
-import { ChevronDown, HelpCircle } from 'lucide-react';
-import { Button, Input } from '@/components/ui';
+import { HelpCircle } from 'lucide-react';
+import { Button, Input, Notice, Select } from '@/components/ui';
 import { validatePriorCredits, isSemesterCoveredByPrior } from '@/lib/priorCredits';
 import type { MajorType } from '@/types';
 
@@ -47,14 +47,16 @@ interface RequirementFormProps {
   semesterOptions?: Array<{ year: number; term: 'spring' | 'fall'; label: string }>;
   /** 기준 학기 자동 제안: 계획에서 '이수' 과목이 있는 가장 마지막 학기 */
   suggestedCutoff?: { year: number; term: 'spring' | 'fall'; label: string } | null;
+  /** 저장 실패 문구 (버튼 줄 위에 role=alert 로 보인다) */
+  submitError?: string;
 }
 
-const fieldGridClass = 'grid grid-cols-2 gap-x-5 gap-y-5';
+const fieldGridClass = 'grid grid-cols-2 gap-x-4 gap-y-4';
 
-/** 폼 섹션: 위 1px Line2 구분선 + 제목 */
+/** 폼 묶음: 위 1px Line 구분선 + 제목 15/22 700 (첫 묶음은 선 없음) */
 function FormSection({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
   return (
-    <section className="flex flex-col gap-4 border-t border-line-2 py-6">
+    <section className="flex flex-col gap-3.5 border-t border-line py-5 first:border-t-0 first:pt-1">
       <div className="flex flex-col gap-0.5">
         <h3 className="m-0 text-[15px] leading-[22px] font-bold text-ink">{title}</h3>
         {description && <p className="m-0 text-[12px] leading-4 text-ink-2">{description}</p>}
@@ -64,7 +66,7 @@ function FormSection({ title, description, children }: { title: string; descript
   );
 }
 
-/** 밑줄 숫자 입력 — 라벨은 Input이 htmlFor로 연결한다 */
+/** 숫자 입력 (v2 상자 46px) — 라벨은 Input이 htmlFor로 연결한다 */
 function NumberField({
   label,
   value,
@@ -97,7 +99,7 @@ function NumberField({
   );
 }
 
-export function RequirementForm({ initialData, onSubmit, onCancel, isLoading, onLoadFromDeptReq, userMajorType, requirementYear, onYearChange, semesterOptions, suggestedCutoff }: RequirementFormProps) {
+export function RequirementForm({ initialData, onSubmit, onCancel, isLoading, onLoadFromDeptReq, userMajorType, requirementYear, onYearChange, semesterOptions, suggestedCutoff, submitError }: RequirementFormProps) {
   const [majorType, setMajorType] = useState<'single' | 'double' | 'minor'>(initialData?.majorType || 'single');
   const [totalCredits, setTotalCredits] = useState(initialData?.totalCredits?.toString() || '');
   const [primaryMajorCredits, setPrimaryMajorCredits] = useState(initialData?.primaryMajorCredits?.toString() || '');
@@ -329,135 +331,128 @@ export function RequirementForm({ initialData, onSubmit, onCancel, isLoading, on
   ];
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col">
-      {/* 안내 링크 */}
-      <p className="m-0 flex flex-wrap items-center gap-x-1.5 pb-5 text-[13px] leading-[18px] text-ink-2">
-        <HelpCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
-        졸업 기준과 취득 학점을 잘 모르시나요?
-        <Link href="/help/graduation-guide" className="font-semibold text-primary hover:text-primary-hover">
-          확인 방법 보기
-        </Link>
-      </p>
+    // 대화상자 안에서: 입력 영역만 스크롤하고 아래 버튼 줄은 고정
+    <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 md:px-6">
+        {/* 안내 링크 */}
+        <p className="m-0 flex flex-wrap items-center gap-x-1.5 pt-3 pb-4 text-[13px] leading-[18px] text-ink-2">
+          <HelpCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
+          졸업 기준과 취득 학점을 잘 모르시나요?
+          <Link href="/help/graduation-guide" className="font-semibold text-accent underline-offset-2 hover:text-accent-hover hover:underline">
+            확인 방법 보기
+          </Link>
+        </p>
 
-      {/* 전공 유형 */}
-      <FormSection title="전공 유형">
-        {showMajorTypeSection ? (
-          <fieldset className="m-0 flex flex-wrap gap-x-6 gap-y-2 border-0 p-0">
-            <legend className="sr-only">전공 유형</legend>
-            {radioOptions.filter((o) => o.show).map((o) => (
-              <label key={o.value} className="inline-flex h-11 cursor-pointer items-center gap-2 text-[15px] font-medium text-ink">
-                <input
-                  type="radio"
-                  name="majorType"
-                  value={o.value}
-                  checked={majorType === o.value}
-                  onChange={(e) => setMajorType(e.target.value as 'single' | 'double' | 'minor')}
-                  className="h-[18px] w-[18px] accent-primary"
-                />
-                {o.label}
-              </label>
-            ))}
-          </fieldset>
-        ) : (
-          <p className="m-0 text-[13px] leading-[18px] text-ink-2">
-            단일전공으로 설정되어 있습니다.{' '}
-            <Link href="/profile" className="font-semibold text-primary hover:text-primary-hover">
-              복수전공/부전공은 프로필에서 변경하세요.
-            </Link>
-          </p>
-        )}
-        {onLoadFromDeptReq && (
-          <div className="flex flex-col gap-1">
-            <div className="flex flex-wrap items-center gap-x-3">
-              {requirementYear !== undefined && onYearChange && (
-                <label className="relative inline-flex items-center text-ink">
-                  <span className="sr-only">기준 연도</span>
-                  <select
+        {/* 전공 유형 */}
+        <FormSection title="전공 유형">
+          {showMajorTypeSection ? (
+            <fieldset className="m-0 flex flex-wrap gap-x-6 gap-y-0 border-0 p-0">
+              <legend className="sr-only">전공 유형</legend>
+              {radioOptions.filter((o) => o.show).map((o) => (
+                <label key={o.value} className="inline-flex h-11 cursor-pointer items-center gap-2 text-[15px] font-medium text-ink">
+                  <input
+                    type="radio"
+                    name="majorType"
+                    value={o.value}
+                    checked={majorType === o.value}
+                    onChange={(e) => setMajorType(e.target.value as 'single' | 'double' | 'minor')}
+                    className="h-[18px] w-[18px] cursor-pointer accent-accent"
+                  />
+                  {o.label}
+                </label>
+              ))}
+            </fieldset>
+          ) : (
+            <p className="m-0 text-[13px] leading-[18px] text-ink-2">
+              단일전공으로 설정되어 있습니다.{' '}
+              <Link href="/profile" className="font-semibold text-accent underline-offset-2 hover:text-accent-hover hover:underline">
+                복수전공/부전공은 프로필에서 변경하세요.
+              </Link>
+            </p>
+          )}
+          {onLoadFromDeptReq && (
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-end gap-2">
+                {requirementYear !== undefined && onYearChange && (
+                  <Select
+                    label="기준 연도"
+                    fieldSize="sm"
+                    wrapperClassName="w-[124px]"
                     value={requirementYear}
                     onChange={(e) => onYearChange(parseInt(e.target.value, 10))}
-                    className="h-11 cursor-pointer appearance-none border-0 bg-transparent p-0 pr-[18px] text-[14px] font-semibold text-ink outline-none [field-sizing:content] focus-visible:text-primary"
                   >
                     <option value={2025}>2025년</option>
                     <option value={2026}>2026년</option>
-                  </select>
-                  <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-0 h-3.5 w-3.5" strokeWidth={2.5} />
-                </label>
-              )}
-              <Button type="button" variant="textPrimary" size="sm" onClick={handleLoadFromDeptReq} className="-ml-2.5">
-                학과 기준표에서 불러오기
-              </Button>
+                  </Select>
+                )}
+                <Button type="button" variant="outline" onClick={handleLoadFromDeptReq} className="max-md:h-11">
+                  학과 기준표에서 불러오기
+                </Button>
+              </div>
+              {loadMessage && <p role="status" className="m-0 text-[12px] leading-4 text-positive">{loadMessage}</p>}
             </div>
-            {loadMessage && <p role="status" className="m-0 text-[12px] leading-4 text-positive">{loadMessage}</p>}
-          </div>
-        )}
-      </FormSection>
+          )}
+        </FormSection>
 
-      {/* 졸업 기준 */}
-      <FormSection title="졸업 기준">
-        <div className={fieldGridClass}>
-          <NumberField label="졸업학점" value={totalCredits} onChange={setTotalCredits} placeholder="예: 130" min="1" error={errors.totalCredits} />
-          <NumberField label="교양학점" value={generalCredits} onChange={setGeneralCredits} placeholder="예: 30" error={errors.generalCredits} />
-          <NumberField label="전공학점" value={primaryMajorCredits} onChange={setPrimaryMajorCredits} placeholder="예: 60" error={errors.primaryMajorCredits} />
-          <NumberField label="전공핵심 (최소)" value={primaryMajorRequiredMin} onChange={setPrimaryMajorRequiredMin} placeholder="예: 24" error={errors.primaryMajorRequiredMin} />
-        </div>
-      </FormSection>
-
-      {/* 복수전공 */}
-      {majorType === 'double' && (
-        <FormSection title="복수전공">
+        {/* 졸업 기준 */}
+        <FormSection title="졸업 기준">
           <div className={fieldGridClass}>
-            <NumberField label="복수전공 학점" value={secondaryMajorCredits} onChange={setSecondaryMajorCredits} placeholder="예: 60" error={errors.secondaryMajorCredits} />
-            <NumberField label="복수전공핵심 (최소)" value={secondaryMajorRequiredMin} onChange={setSecondaryMajorRequiredMin} placeholder="예: 24" error={errors.secondaryMajorRequiredMin} />
+            <NumberField label="졸업학점" value={totalCredits} onChange={setTotalCredits} placeholder="예: 130" min="1" error={errors.totalCredits} />
+            <NumberField label="교양학점" value={generalCredits} onChange={setGeneralCredits} placeholder="예: 30" error={errors.generalCredits} />
+            <NumberField label="전공학점" value={primaryMajorCredits} onChange={setPrimaryMajorCredits} placeholder="예: 60" error={errors.primaryMajorCredits} />
+            <NumberField label="전공핵심 (최소)" value={primaryMajorRequiredMin} onChange={setPrimaryMajorRequiredMin} placeholder="예: 24" error={errors.primaryMajorRequiredMin} />
           </div>
         </FormSection>
-      )}
 
-      {/* 부전공 */}
-      {majorType === 'minor' && (
-        <FormSection title="부전공">
-          <div className={fieldGridClass}>
-            <NumberField label="부전공 학점" value={minorCredits} onChange={setMinorCredits} placeholder="예: 21" error={errors.minorCredits} />
-            <NumberField label="부전공핵심 (최소)" value={minorRequiredMin} onChange={setMinorRequiredMin} placeholder="예: 9" error={errors.minorRequiredMin} />
-            <NumberField label="주전공 최소 학점" value={minorPrimaryMajorMin} onChange={setMinorPrimaryMajorMin} placeholder="예: 63" error={errors.minorPrimaryMajorMin} />
-          </div>
-        </FormSection>
-      )}
-
-      {/* 기이수 학점 */}
-      <FormSection title="기이수 학점" description="성적표 기준으로 이미 이수한 학점">
-        {showCutoffSuggestion && suggestedCutoff && (
-          <div role="status" className="flex flex-col items-start gap-1">
-            <p className="m-0 text-[13px] leading-[18px] font-medium text-ink">
-              {priorCutoff === ''
-                ? <>계획에 &lsquo;이수&rsquo; 과목이 있습니다. 해당 학기가 기이수(성적표)에 이미 반영되어 있다면, 기준 학기를 설정해야 중복 합산되지 않습니다.</>
-                : <>기이수 학점을 수정했습니다. 성적표에 새로 반영된 학기가 있다면 기준 학기도 함께 올려주세요.</>}
-            </p>
-            <Button
-              type="button"
-              variant="textPrimary"
-              size="sm"
-              onClick={() => setPriorCutoff(`${suggestedCutoff.year}-${suggestedCutoff.term}`)}
-              className="-ml-2.5"
-            >
-              {suggestedCutoff.label}까지로 설정
-            </Button>
-          </div>
+        {/* 복수전공 */}
+        {majorType === 'double' && (
+          <FormSection title="복수전공">
+            <div className={fieldGridClass}>
+              <NumberField label="복수전공 학점" value={secondaryMajorCredits} onChange={setSecondaryMajorCredits} placeholder="예: 60" error={errors.secondaryMajorCredits} />
+              <NumberField label="복수전공핵심 (최소)" value={secondaryMajorRequiredMin} onChange={setSecondaryMajorRequiredMin} placeholder="예: 24" error={errors.secondaryMajorRequiredMin} />
+            </div>
+          </FormSection>
         )}
-        {semesterOptions && semesterOptions.length > 0 && (
-          <div className="group w-full">
-            <label
-              htmlFor={cutoffSelectId}
-              className="mb-1.5 block text-[13px] leading-[18px] font-semibold text-ink-2 transition-colors duration-150 group-focus-within:text-primary"
-            >
-              기이수에 반영된 마지막 학기
-            </label>
-            <div className="relative">
-              <select
+
+        {/* 부전공 */}
+        {majorType === 'minor' && (
+          <FormSection title="부전공">
+            <div className={fieldGridClass}>
+              <NumberField label="부전공 학점" value={minorCredits} onChange={setMinorCredits} placeholder="예: 21" error={errors.minorCredits} />
+              <NumberField label="부전공핵심 (최소)" value={minorRequiredMin} onChange={setMinorRequiredMin} placeholder="예: 9" error={errors.minorRequiredMin} />
+              <NumberField label="주전공 최소 학점" value={minorPrimaryMajorMin} onChange={setMinorPrimaryMajorMin} placeholder="예: 63" error={errors.minorPrimaryMajorMin} />
+            </div>
+          </FormSection>
+        )}
+
+        {/* 기이수 학점 */}
+        <FormSection title="기이수 학점" description="성적표 기준으로 이미 이수한 학점">
+          {showCutoffSuggestion && suggestedCutoff && (
+            <Notice tone="accent" role="status" className="flex flex-col items-start gap-1.5">
+              <span>
+                {priorCutoff === ''
+                  ? <>계획에 &lsquo;이수&rsquo; 과목이 있습니다. 해당 학기가 기이수(성적표)에 이미 반영되어 있다면, 기준 학기를 설정해야 중복 합산되지 않습니다.</>
+                  : <>기이수 학점을 수정했습니다. 성적표에 새로 반영된 학기가 있다면 기준 학기도 함께 올려주세요.</>}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setPriorCutoff(`${suggestedCutoff.year}-${suggestedCutoff.term}`)}
+                className="bg-surface max-md:h-11"
+              >
+                {suggestedCutoff.label}까지로 설정
+              </Button>
+            </Notice>
+          )}
+          {semesterOptions && semesterOptions.length > 0 && (
+            <div className="w-full">
+              <Select
                 id={cutoffSelectId}
+                label="기이수에 반영된 마지막 학기"
                 value={priorCutoff}
                 onChange={(e) => setPriorCutoff(e.target.value)}
                 aria-describedby={`${cutoffSelectId}-desc`}
-                className="h-10 w-full cursor-pointer appearance-none truncate rounded-none border-0 border-b border-line-3 bg-transparent px-0 pr-6 text-[15px] font-medium text-ink outline-none transition-colors duration-150 ease-out focus:border-primary focus:shadow-[inset_0_-1px_0_var(--color-primary)]"
               >
                 <option value="">선택 안 함 — 계획의 이수 과목을 모두 합산</option>
                 {semesterOptions.map((o) => (
@@ -465,48 +460,55 @@ export function RequirementForm({ initialData, onSubmit, onCancel, isLoading, on
                     {o.label}까지 기이수에 반영됨
                   </option>
                 ))}
-              </select>
-              <ChevronDown aria-hidden="true" className="pointer-events-none absolute top-1/2 right-0 h-4 w-4 -translate-y-1/2 text-ink-2" />
+              </Select>
+              <p id={`${cutoffSelectId}-desc`} className="mt-1.5 mb-0 text-[12px] leading-4 text-ink-2">
+                선택한 학기까지 계획에 &lsquo;이수&rsquo;로 표시한 과목은 기이수 학점에 이미 포함된 것으로 보고 중복 합산하지 않습니다.
+              </p>
             </div>
-            <p id={`${cutoffSelectId}-desc`} className="mt-1.5 mb-0 text-[12px] leading-4 text-ink-2">
-              선택한 학기까지 계획에 &lsquo;이수&rsquo;로 표시한 과목은 기이수 학점에 이미 포함된 것으로 보고 중복 합산하지 않습니다.
-            </p>
+          )}
+          <div className={fieldGridClass}>
+            <NumberField
+              label="졸업학점"
+              value={earnedTotalCredits}
+              onChange={setEarnedTotalCredits}
+              placeholder="0"
+              helperText="이미 이수한 총 학점 (전공+교양+기타 포함)"
+              error={errors.earnedTotalCredits}
+            />
+            <NumberField label="교양" value={earnedGeneralCredits} onChange={setEarnedGeneralCredits} placeholder="0" error={errors.earnedGeneralCredits} />
+            <NumberField label="전공" value={earnedPrimaryMajorCredits} onChange={setEarnedPrimaryMajorCredits} placeholder="0" error={errors.earnedPrimaryMajorCredits} />
+            <NumberField label="전공핵심" value={earnedPrimaryMajorRequiredCredits} onChange={setEarnedPrimaryMajorRequiredCredits} placeholder="0" error={errors.earnedPrimaryMajorRequiredCredits} />
+            {majorType === 'double' && (
+              <>
+                <NumberField label="복수전공" value={earnedSecondaryMajorCredits} onChange={setEarnedSecondaryMajorCredits} placeholder="0" error={errors.earnedSecondaryMajorCredits} />
+                <NumberField label="복수전공핵심" value={earnedSecondaryMajorRequiredCredits} onChange={setEarnedSecondaryMajorRequiredCredits} placeholder="0" error={errors.earnedSecondaryMajorRequiredCredits} />
+              </>
+            )}
+            {majorType === 'minor' && (
+              <>
+                <NumberField label="부전공" value={earnedMinorCredits} onChange={setEarnedMinorCredits} placeholder="0" error={errors.earnedMinorCredits} />
+                <NumberField label="부전공핵심" value={earnedMinorRequiredCredits} onChange={setEarnedMinorRequiredCredits} placeholder="0" error={errors.earnedMinorRequiredCredits} />
+              </>
+            )}
           </div>
-        )}
-        <div className={fieldGridClass}>
-          <NumberField
-            label="졸업학점"
-            value={earnedTotalCredits}
-            onChange={setEarnedTotalCredits}
-            placeholder="0"
-            helperText="이미 이수한 총 학점 (전공+교양+기타 포함)"
-            error={errors.earnedTotalCredits}
-          />
-          <NumberField label="교양" value={earnedGeneralCredits} onChange={setEarnedGeneralCredits} placeholder="0" error={errors.earnedGeneralCredits} />
-          <NumberField label="전공" value={earnedPrimaryMajorCredits} onChange={setEarnedPrimaryMajorCredits} placeholder="0" error={errors.earnedPrimaryMajorCredits} />
-          <NumberField label="전공핵심" value={earnedPrimaryMajorRequiredCredits} onChange={setEarnedPrimaryMajorRequiredCredits} placeholder="0" error={errors.earnedPrimaryMajorRequiredCredits} />
-          {majorType === 'double' && (
-            <>
-              <NumberField label="복수전공" value={earnedSecondaryMajorCredits} onChange={setEarnedSecondaryMajorCredits} placeholder="0" error={errors.earnedSecondaryMajorCredits} />
-              <NumberField label="복수전공핵심" value={earnedSecondaryMajorRequiredCredits} onChange={setEarnedSecondaryMajorRequiredCredits} placeholder="0" error={errors.earnedSecondaryMajorRequiredCredits} />
-            </>
-          )}
-          {majorType === 'minor' && (
-            <>
-              <NumberField label="부전공" value={earnedMinorCredits} onChange={setEarnedMinorCredits} placeholder="0" error={errors.earnedMinorCredits} />
-              <NumberField label="부전공핵심" value={earnedMinorRequiredCredits} onChange={setEarnedMinorRequiredCredits} placeholder="0" error={errors.earnedMinorRequiredCredits} />
-            </>
-          )}
-        </div>
-      </FormSection>
+        </FormSection>
+      </div>
 
-      <div className="flex items-center gap-2 border-t border-line-2 pt-6">
-        <Button type="submit" size="lg" isLoading={isLoading}>
-          {initialData ? '수정' : '저장'}
-        </Button>
-        <Button type="button" variant="text" onClick={onCancel}>
-          취소
-        </Button>
+      {/* 아래 버튼 줄: 보조(취소) → 주(저장) */}
+      <div className="flex shrink-0 flex-col gap-3 border-t border-line px-5 pt-3 pb-5 md:px-6">
+        {submitError && (
+          <Notice tone="negative" role="alert">
+            {submitError}
+          </Notice>
+        )}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button type="button" variant="outline" size="lg" onClick={onCancel}>
+            취소
+          </Button>
+          <Button type="submit" size="lg" isLoading={isLoading}>
+            {initialData ? '수정' : '저장'}
+          </Button>
+        </div>
       </div>
     </form>
   );

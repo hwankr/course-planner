@@ -8,7 +8,9 @@ import {
   useCreateDefaultGraduationRequirement,
 } from '@/hooks/useGraduationRequirements';
 import { RequirementForm } from '@/components/features/RequirementForm';
-import { Button } from '@/components/ui';
+import { PlannerDialog, PlannerDialogHeader, focusSelector, focusTarget } from '@/components/features/PlannerDialog';
+import { Button, ProgressBar, ProgressLegend, clampProgressSegments } from '@/components/ui';
+import { Check, PenLine } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useSession } from 'next-auth/react';
 import { useGuestStore } from '@/stores/guestStore';
@@ -25,7 +27,7 @@ import {
 import * as Sentry from '@sentry/nextjs';
 
 // ============================================
-// View-mode presentational components
+// View-mode presentational components (v2 — Main 머리 · Mobile 요약)
 // ============================================
 
 interface SegmentValues {
@@ -39,77 +41,167 @@ function isMet({ earned, required }: SegmentValues) {
   return required > 0 && earned >= required;
 }
 
-/** 이수(Primary) → 수강중(Primary 45%) → 예정(중간톤) 순서의 6px 바. 누적 100% 초과분은 클램프. */
-function StackedBar({ earned, enrolled = 0, planned = 0, required, label }: SegmentValues & { label: string }) {
-  let widths = { earned: 0, enrolled: 0, planned: 0 };
-  if (required > 0) {
-    const e = Math.min((earned / required) * 100, 100);
-    const n = Math.min((enrolled / required) * 100, Math.max(0, 100 - e));
-    const p = Math.min((planned / required) * 100, Math.max(0, 100 - e - n));
-    widths = { earned: e, enrolled: n, planned: p };
-  }
-
-  return (
-    <div role="img" aria-label={label} className="flex h-1.5 overflow-hidden rounded-[3px] bg-line">
-      <div className="bg-primary transition-[width] duration-200 ease-out" style={{ width: `${widths.earned}%` }} />
-      <div className="bg-primary/45 transition-[width] duration-200 ease-out" style={{ width: `${widths.enrolled}%` }} />
-      <div className="bg-bar-mid transition-[width] duration-200 ease-out" style={{ width: `${widths.planned}%` }} />
-    </div>
-  );
+interface SubTile extends SegmentValues {
+  key: string;
+  label: string;
+  /** 모바일 타일에 쓰는 짧은 이름 */
+  shortLabel: string;
+  prior?: number;
 }
 
-/** "54 / 72학점" — 충족하면 숫자를 Positive로 */
-function CreditValue({ earned, required, unit = '학점', sub = false }: SegmentValues & { unit?: string; sub?: boolean }) {
+interface TrackTile extends SegmentValues {
+  key: string;
+  label: string;
+  prior: number;
+  subs: SubTile[];
+}
+
+/** 보조기기용 요건 설명: "전공 72학점 중 이수 54 (기이수 6 포함), 수강중 9, 예정 6, 충족" */
+function tileLabel({ label, earned, enrolled = 0, planned = 0, required, prior = 0 }: SegmentValues & { label: string; prior?: number }) {
+  const parts = [
+    `${label} ${required}학점 중 이수 ${earned}${prior > 0 ? ` (기이수 ${prior} 포함)` : ''}`,
+    `수강중 ${enrolled}`,
+    `예정 ${planned}`,
+  ];
+  if (isMet({ earned, required })) parts.push('충족');
+  return parts.join(', ');
+}
+
+/** 충족 표시 — 체크 + "충족" (Positive) */
+function MetMark({ compact = false }: { compact?: boolean }) {
   return (
-    <span
-      className={cn(
-        'shrink-0 font-semibold tabular-nums',
-        sub ? 'text-[14px]' : 'text-[15px]',
-        isMet({ earned, required }) ? 'text-positive' : 'text-ink'
-      )}
-    >
-      {earned} <span className="font-medium text-ink-2">/ {required}{unit}</span>
+    <span className="inline-flex shrink-0 items-center gap-0.5 text-[12px] leading-4 font-semibold text-positive">
+      <Check aria-hidden="true" className="h-3 w-3" strokeWidth={3} />
+      {compact ? <span className="sr-only">충족</span> : '충족'}
     </span>
   );
 }
 
-/** 요건 행 보조 설명: "이수 12 (기이수 6 포함) · 수강중 3 · 예정 6". 0인 수강중/예정은 숨김. */
-function breakdownCaption({ earned, enrolled = 0, planned = 0, required, prior = 0 }: SegmentValues & { prior?: number }) {
-  if (isMet({ earned, required }) && enrolled === 0 && planned === 0) return '요건 충족';
-  if (earned === 0 && enrolled === 0 && planned === 0) return '아직 계획이 없어요';
-  const parts = [`이수 ${earned}${prior > 0 ? ` (기이수 ${prior} 포함)` : ''}`];
-  if (enrolled > 0) parts.push(`수강중 ${enrolled}`);
-  if (planned > 0) parts.push(`예정 ${planned}`);
-  return parts.join(' · ');
-}
-
-/** 요건 행: 이름 + 보조 설명(12/16 Ink2) · 이수/필요. 높이 52(데스크톱)/56(모바일), 하위 요건은 padding-left 16 */
-function TrackRow({
-  label,
-  sub = false,
-  prior = 0,
-  unit,
-  ...values
-}: SegmentValues & { label: string; sub?: boolean; prior?: number; unit?: string }) {
+/** 요건 타일 (Main): 위 2px Ink 선, 이름 14/600 · 숫자 22/700, 6px 3단 바, 하위 요건 12/16 + 4px 바 */
+function RequirementTile({ tile }: { tile: TrackTile }) {
   return (
-    <div className={cn('flex min-h-14 items-center gap-3 border-b border-line py-1.5 md:min-h-[52px] md:gap-4', sub && 'pl-4')}>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className={sub ? 'text-[14px] leading-5 font-medium text-ink-2' : 'text-[15px] leading-5 font-semibold text-ink'}>{label}</span>
-        <span className="text-[12px] leading-4 text-ink-2 tabular-nums">{breakdownCaption({ ...values, prior })}</span>
-      </span>
-      <CreditValue {...values} sub={sub} unit={unit} />
+    <div className="flex min-w-0 flex-col gap-2 border-t-2 border-ink pt-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="inline-flex min-w-0 items-center gap-1.5 text-[14px] leading-5 font-semibold text-ink">
+          <span className="truncate">{tile.label}</span>
+          {isMet(tile) && <MetMark />}
+        </span>
+        <span className="shrink-0 text-[22px] leading-7 font-bold whitespace-nowrap text-ink">
+          {tile.earned}
+          <span className="text-[13px] font-medium text-ink-2"> / {tile.required}학점</span>
+        </span>
+      </div>
+      <ProgressBar
+        tone="accent"
+        size="xs"
+        completed={tile.earned}
+        enrolled={tile.enrolled}
+        planned={tile.planned}
+        total={tile.required}
+        label={tileLabel(tile)}
+      />
+      {tile.prior > 0 && <span className="text-[12px] leading-4 text-ink-2">기이수 {tile.prior} 포함</span>}
+      {tile.subs.map((sub) => (
+        <div key={sub.key} className="flex items-center gap-2 text-[12px] leading-4 text-ink-2">
+          <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap">
+            <span>
+              {sub.label}
+              <span className="ml-[5px] font-bold text-ink">{sub.earned}</span> / {sub.required}
+            </span>
+            {isMet(sub) && <MetMark compact />}
+          </span>
+          {/* 하위 요건(전공핵심 등)의 실적 바는 이수 학점만 Accent 한 색으로 채운다(디자인 coreDone / REQ.core).
+              수강중·예정 수치는 보조기기용 이름(tileLabel)에 남긴다. */}
+          <ProgressBar
+            tone="accent"
+            size="xxs"
+            className="min-w-6 flex-1"
+            completed={sub.earned}
+            total={sub.required}
+            label={tileLabel(sub)}
+          />
+        </div>
+      ))}
     </div>
   );
 }
 
-/** 모바일 섹션 구분 띠 (Fill 10px, 페이지 가터만큼 좌우로 확장) */
-function MobileBand() {
-  return <div aria-hidden="true" className="-mx-5 h-2.5 bg-fill md:hidden" />;
+/** 모바일 요건 칸: 이름 12/16 Ink2 · 숫자 15/700, 5px 바, (추가) 하위 요건 한 줄 */
+function MobileRequirementTile({ tile }: { tile: TrackTile }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-[5px]">
+      <div className="flex items-baseline justify-between gap-1">
+        <span className="inline-flex min-w-0 items-center gap-0.5 text-[12px] leading-4 text-ink-2">
+          <span className="truncate">{tile.label}</span>
+          {isMet(tile) && <MetMark compact />}
+        </span>
+        <span className="shrink-0 text-[15px] leading-5 font-bold whitespace-nowrap text-ink">
+          {tile.earned}
+          <span className="text-[12px] font-medium text-ink-2"> / {tile.required}</span>
+        </span>
+      </div>
+      <ProgressBar
+        tone="accent"
+        size="xs"
+        className="h-[5px]"
+        completed={tile.earned}
+        enrolled={tile.enrolled}
+        planned={tile.planned}
+        total={tile.required}
+        label={tileLabel(tile)}
+      />
+      {tile.subs.map((sub) => (
+        <span key={sub.key} className="truncate text-[11px] leading-[14px] text-ink-2" aria-label={tileLabel(sub)}>
+          {sub.shortLabel} <span className="font-bold text-ink">{sub.earned}</span>/{sub.required}
+        </span>
+      ))}
+    </div>
+  );
 }
 
-const sectionClass = 'border-y border-line-2 py-8 md:pb-9';
+/** 문장형 머리: "졸업까지 [49학점] 남았어요" (숫자만 Accent) */
+function Headline({
+  remaining,
+  allMet,
+  className,
+}: {
+  remaining: number;
+  allMet: boolean;
+  className?: string;
+}) {
+  return (
+    <h2 id="req-title" className={cn('m-0 font-bold text-balance text-ink', className)}>
+      {allMet ? (
+        '졸업 요건을 모두 채웠어요'
+      ) : remaining > 0 ? (
+        <>
+          졸업까지 <span className="whitespace-nowrap text-accent">{remaining}학점</span> 남았어요
+        </>
+      ) : (
+        '총학점은 채웠어요'
+      )}
+    </h2>
+  );
+}
 
-export function RequirementsSummary() {
+const DESKTOP_HEADLINE = 'text-[38px] leading-[46px] tracking-[-0.035em]';
+const MOBILE_HEADLINE = 'text-[28px] leading-9 tracking-[-0.03em]';
+/** 모바일 요건 칸 열 수: 3개까지는 한 줄, 4개 이상은 2열 */
+const MOBILE_TILE_COLUMNS: Record<number, string> = {
+  1: 'grid-cols-1',
+  2: 'grid-cols-2',
+  3: 'grid-cols-3',
+  4: 'grid-cols-2',
+};
+
+interface RequirementsSummaryProps {
+  /** desktop: Main 머리 둘째 줄 · mobile: Mobile 요약 면 (화면이 레이아웃을 정한다 — 내보내기 캡처는 늘 desktop) */
+  layout?: 'desktop' | 'mobile';
+  /** 모바일 요약 첫 줄 왼쪽의 기준 문구 (학과 · N년 요건 기준) */
+  caption?: React.ReactNode;
+}
+
+export function RequirementsSummary({ layout = 'desktop', caption }: RequirementsSummaryProps = {}) {
   const [isEditing, setIsEditing] = useState(false);
   const [requirementYear, setRequirementYear] = useState<number>(DEFAULT_REQUIREMENT_YEAR);
   const [retryingAfterError, setRetryingAfterError] = useState(false);
@@ -242,25 +334,78 @@ export function RequirementsSummary() {
     }
   };
 
+  const isMobile = layout === 'mobile';
+
+  const closeEditor = () => {
+    setIsEditing(false);
+    setSaveError('');
+  };
+
+  // 요건 입력·수정 대화상자 (요약은 뒤에 그대로 둔다).
+  // 모바일·데스크톱 요약이 서로 다른 트리여도 대화상자는 같은 자리(요약 다음 형제)에 두어,
+  // 열어 둔 채 화면을 돌려도 입력 중인 값과 열림 상태가 그대로 남는다.
+  const renderEditor = (initialData?: Parameters<typeof RequirementForm>[0]['initialData']) =>
+    isEditing && (
+      <PlannerDialog
+        onClose={closeEditor}
+        labelledBy="req-form-title"
+        size="lg"
+        // 연 버튼을 쓸 수 없을 때(화면을 돌려 요약 배치가 바뀜 · 처음 입력해 '직접 입력'이 '요건 수정'으로 바뀜): 지금 보이는 '요건 수정'
+        fallbackFocus={[focusSelector('edit-requirements')]}
+      >
+        <PlannerDialogHeader
+          id="req-form-title"
+          title={initialData ? '졸업 요건 수정' : '졸업 요건 입력'}
+          description="성적표와 학과 졸업 기준을 보고 입력하세요."
+        />
+        <RequirementForm
+          initialData={initialData}
+          onSubmit={handleUpsert}
+          onCancel={closeEditor}
+          isLoading={upsertMutation.isPending}
+          userMajorType={userMajorType}
+          onLoadFromDeptReq={handleLoadFromDeptReq}
+          requirementYear={requirementYear}
+          onYearChange={setRequirementYear}
+          semesterOptions={semesterOptions}
+          suggestedCutoff={suggestedCutoff}
+          submitError={saveError}
+        />
+      </PlannerDialog>
+    );
+
   // Loading state
   if (summaryState === 'loading') {
+    const tileCount = (requirementData?.majorType ?? userMajorType) === 'single' ? 3 : 4;
+    if (isMobile) {
+      return (
+        <section aria-label="졸업 요건" aria-busy="true" className="flex flex-col border-b border-line px-5 py-3.5">
+          <div className="h-[18px] w-48 animate-pulse rounded-[6px] bg-fill" />
+          <div className="mt-1.5 h-9 w-56 animate-pulse rounded-[8px] bg-fill" />
+          <div className="mt-3.5 h-2.5 animate-pulse rounded-[5px] bg-fill" />
+          <div className="mt-2.5 h-4 w-60 animate-pulse rounded-[6px] bg-fill" />
+          <div className="mt-3.5 grid grid-cols-3 gap-3 border-t border-line pt-3">
+            {Array.from({ length: 3 }, (_, i) => (
+              <div key={i} className="h-[26px] animate-pulse rounded-[6px] bg-fill" />
+            ))}
+          </div>
+        </section>
+      );
+    }
     return (
-      <section aria-label="졸업 요건" aria-busy="true" className="grid grid-cols-1 md:grid-cols-[repeat(auto-fit,minmax(min(420px,100%),1fr))] md:gap-14 md:border-y md:border-line-2 md:pt-8 md:pb-9">
-        <div className="h-[170px] md:h-auto">
-          <div className="h-[22px] w-20 animate-pulse bg-fill" />
-          <div className="mt-1 h-[38px] w-56 animate-pulse bg-fill md:h-[52px]" />
-          <div className="mt-5 h-1.5 animate-pulse bg-fill" />
+      <section aria-label="졸업 요건" aria-busy="true" className="flex flex-wrap items-end gap-x-16 gap-y-7">
+        <div className="flex min-w-0 flex-[1_1_360px] flex-col">
+          <div className="h-[46px] w-80 max-w-full animate-pulse rounded-[10px] bg-fill" />
+          <div className="mt-[18px] h-2.5 animate-pulse rounded-[5px] bg-fill" />
+          <div className="mt-3 h-[18px] w-72 max-w-full animate-pulse rounded-[6px] bg-fill" />
         </div>
-        <MobileBand />
-        <div className="py-2 md:py-0">
-          <div className="h-12 md:hidden" />
-          {Array.from({ length: (requirementData?.majorType ?? userMajorType) === 'single' ? 4 : (requirementData?.majorType ?? userMajorType) === 'minor' ? 7 : 6 }, (_, i) => (
-            <div key={i} className="flex h-14 items-center justify-between border-b border-line md:h-[52px]">
-              <div className="h-5 w-20 animate-pulse bg-fill" />
-              <div className="h-5 w-24 animate-pulse bg-fill" />
+        <div className="grid min-w-0 flex-[1.25_1_420px] grid-cols-[repeat(auto-fit,minmax(min(150px,100%),1fr))] gap-x-8 gap-y-[18px]">
+          {Array.from({ length: tileCount }, (_, i) => (
+            <div key={i} className="flex flex-col gap-2 border-t-2 border-line pt-3">
+              <div className="h-7 animate-pulse rounded-[6px] bg-fill" />
+              <div className="h-1.5 animate-pulse rounded-[3px] bg-fill" />
             </div>
           ))}
-          <div className="hidden h-8 md:block" />
         </div>
       </section>
     );
@@ -269,9 +414,16 @@ export function RequirementsSummary() {
   // Error state - one or both queries failed
   if (summaryState === 'error') {
     return (
-      <section role="alert" aria-label="졸업 요건" className={cn(sectionClass, 'flex flex-wrap items-center justify-between gap-3')}>
-        <p className="m-0 text-[15px] font-medium text-negative">졸업요건 정보를 불러오지 못했습니다.</p>
-        <Button size="sm" variant="text" onClick={handleRetry} disabled={isRetrying}>
+      <section
+        role="alert"
+        aria-label="졸업 요건"
+        className={cn(
+          'flex flex-wrap items-center justify-between gap-3',
+          isMobile ? 'border-b border-line px-5 py-3.5' : 'rounded-[12px] bg-negative-tint px-4 py-3'
+        )}
+      >
+        <p className="m-0 text-[15px] leading-[22px] font-medium text-negative-strong">졸업요건 정보를 불러오지 못했습니다.</p>
+        <Button size={isMobile ? 'lg' : 'default'} variant="outline" onClick={handleRetry} disabled={isRetrying}>
           {isRetrying ? '다시 시도 중...' : '다시 시도'}
         </Button>
       </section>
@@ -281,89 +433,40 @@ export function RequirementsSummary() {
   // Empty state - no requirement set
   if (summaryState === 'empty') {
     return (
-      <section aria-labelledby="req-title" className={sectionClass}>
-        {isEditing ? (
-          <div className="flex flex-col gap-4">
-            <h2 id="req-title" className="m-0 text-[18px] leading-[26px] font-bold tracking-[-0.02em] text-ink">졸업 요건 입력</h2>
-            {saveError && <p role="alert" className="m-0 text-[13px] font-medium text-negative">{saveError}</p>}
-            <RequirementForm
-              onSubmit={handleUpsert}
-              onCancel={() => { setIsEditing(false); setSaveError(''); }}
-              isLoading={upsertMutation.isPending}
-              userMajorType={userMajorType}
-              onLoadFromDeptReq={handleLoadFromDeptReq}
-              requirementYear={requirementYear}
-              onYearChange={setRequirementYear}
-              semesterOptions={semesterOptions}
-              suggestedCutoff={suggestedCutoff}
-            />
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-col gap-1">
-              <h2 id="req-title" className="m-0 text-[15px] leading-[22px] font-medium text-ink-2">졸업까지</h2>
-              <p className="m-0 text-[22px] leading-[30px] font-bold tracking-[-0.02em] text-ink">졸업 요건을 설정하세요</p>
-            </div>
-            <div className="flex shrink-0 items-center gap-1">
-              <Button size="sm" variant="text" onClick={() => setIsEditing(true)}>
-                직접 입력
-              </Button>
-              <Button size="sm" variant="textPrimary" onClick={handleCreateDefault} disabled={createDefaults.isPending}>
-                {createDefaults.isPending ? '생성 중...' : '기본 요건 생성'}
-              </Button>
-            </div>
-          </div>
+      <section
+        aria-labelledby="req-title"
+        className={cn(
+          'flex flex-wrap items-end justify-between',
+          isMobile ? 'gap-4 border-b border-line px-5 py-3.5' : 'gap-x-16 gap-y-5'
         )}
+      >
+        <div className={cn('flex min-w-0 flex-col', isMobile ? 'gap-1.5' : 'flex-[1_1_360px] gap-2')}>
+          {isMobile && caption != null && <p className="m-0 text-[13px] leading-[18px] text-ink-2">{caption}</p>}
+          <h2 id="req-title" className={cn('m-0 font-bold text-ink', isMobile ? MOBILE_HEADLINE : DESKTOP_HEADLINE)}>
+            졸업 요건을 설정하세요
+          </h2>
+          <p className="m-0 text-[14px] leading-5 text-ink-2">요건을 입력하면 졸업까지 남은 학점과 진행률을 보여드려요.</p>
+        </div>
+        <div data-export-ignore className={cn('flex flex-wrap items-center gap-2', isMobile && 'w-full')}>
+          <Button
+            size={isMobile ? 'lg' : 'default'}
+            variant="outline"
+            onClick={() => setIsEditing(true)}
+            {...focusTarget('edit-requirements')}
+            className={cn(isMobile && 'flex-1')}
+          >
+            직접 입력
+          </Button>
+          <Button size={isMobile ? 'lg' : 'default'} onClick={handleCreateDefault} disabled={createDefaults.isPending} className={cn(isMobile && 'flex-1')}>
+            {createDefaults.isPending ? '생성 중...' : '기본 요건 생성'}
+          </Button>
+        </div>
+        {renderEditor()}
       </section>
     );
   }
 
   const requirement = requirementData!;
-
-  // Edit mode
-  if (isEditing) {
-    return (
-      <section aria-labelledby="req-title" className={sectionClass}>
-        <div className="flex flex-col gap-4">
-          <h2 id="req-title" className="m-0 text-[18px] leading-[26px] font-bold tracking-[-0.02em] text-ink">졸업 요건 수정</h2>
-          {saveError && <p role="alert" className="m-0 text-[13px] font-medium text-negative">{saveError}</p>}
-          <RequirementForm
-            initialData={{
-              majorType: requirement.majorType,
-              totalCredits: requirement.totalCredits,
-              primaryMajorCredits: requirement.primaryMajorCredits,
-              primaryMajorRequiredMin: requirement.primaryMajorRequiredMin,
-              generalCredits: requirement.generalCredits,
-              secondaryMajorCredits: requirement.secondaryMajorCredits,
-              secondaryMajorRequiredMin: requirement.secondaryMajorRequiredMin,
-              minorCredits: requirement.minorCredits,
-              minorRequiredMin: requirement.minorRequiredMin,
-              minorPrimaryMajorMin: requirement.minorPrimaryMajorMin,
-              earnedTotalCredits: requirement.earnedTotalCredits || 0,
-              earnedPrimaryMajorCredits: requirement.earnedPrimaryMajorCredits || 0,
-              earnedGeneralCredits: requirement.earnedGeneralCredits || 0,
-              earnedPrimaryMajorRequiredCredits: requirement.earnedPrimaryMajorRequiredCredits || 0,
-              earnedSecondaryMajorCredits: requirement.earnedSecondaryMajorCredits,
-              earnedSecondaryMajorRequiredCredits: requirement.earnedSecondaryMajorRequiredCredits,
-              earnedMinorCredits: requirement.earnedMinorCredits,
-              earnedMinorRequiredCredits: requirement.earnedMinorRequiredCredits,
-              priorCutoffYear: requirement.priorCutoffYear,
-              priorCutoffTerm: requirement.priorCutoffTerm,
-            }}
-            onSubmit={handleUpsert}
-            onCancel={() => { setIsEditing(false); setSaveError(''); }}
-            isLoading={upsertMutation.isPending}
-            userMajorType={userMajorType}
-            onLoadFromDeptReq={handleLoadFromDeptReq}
-            requirementYear={requirementYear}
-            onYearChange={setRequirementYear}
-            semesterOptions={semesterOptions}
-            suggestedCutoff={suggestedCutoff}
-          />
-        </div>
-      </section>
-    );
-  }
 
   // View mode - requirement exists
   const total = progress?.total ?? { required: requirement.totalCredits, earned: 0, enrolled: 0, planned: 0, percentage: 0 };
@@ -395,7 +498,7 @@ export function RequirementsSummary() {
   const trackTotals = [major, general, ...(secondaryMajor ? [secondaryMajor] : []), ...(minor ? [minor] : [])];
   const freeOf = (pick: (t: { required: number; earned: number; enrolled: number; planned: number }) => number) =>
     Math.max(0, pick(total) - trackTotals.reduce((sum, t) => sum + (pick(t) || 0), 0));
-  // 입력값이 없으면 NaN/0 이하가 되어 행을 숨긴다
+  // 입력값이 없으면 NaN/0 이하가 되어 칸을 숨긴다
   const free = {
     required: total.required - trackTotals.reduce((sum, t) => sum + (t.required || 0), 0),
     earned: freeOf((t) => t.earned),
@@ -409,7 +512,14 @@ export function RequirementsSummary() {
     ? Math.min(Math.round(((total.earned + total.enrolled + total.planned) / total.required) * 100), 100)
     : 0;
   const remaining = Math.max(0, total.required - total.earned);
-  const unplanned = Math.max(0, total.required - total.earned - total.enrolled - total.planned);
+  // 진행 바와 범례는 같은 유효 값(졸업 학점 안에서 이수 → 수강중 → 예정 순으로 자른 값)을 쓴다
+  const shown = clampProgressSegments(
+    { completed: total.earned, enrolled: total.enrolled, planned: total.planned },
+    total.required
+  );
+  const unplanned = Math.max(0, total.required - shown.completed - shown.enrolled - shown.planned);
+  // 계획이 졸업 학점을 넘는 몫 (범례의 잘린 값 대신 '초과'로 알린다)
+  const overflow = Math.max(0, total.earned + total.enrolled + total.planned - total.required);
   const barLabel = `전체 ${total.required}학점 중 이수 ${total.earned}, 수강중 ${total.enrolled}, 예정 ${total.planned}`;
 
   // 완료 문구는 총학점과 모든 트랙·하위 요건(전공/핵심, 복수전공, 부전공, 주전공 최소, 교양)을 채웠을 때만
@@ -418,85 +528,235 @@ export function RequirementsSummary() {
   if (secondaryMajor) trackChecks.push(secondaryMajor, secondaryMajor.requiredMin);
   if (minor) trackChecks.push(minor, minor.requiredMin);
   const allRequirementsMet = trackChecks.every((t) => t.required <= 0 || t.earned >= t.required);
-  const headline = allRequirementsMet
-    ? '졸업 요건을 모두 채웠어요'
-    : remaining > 0
-      ? `${remaining}학점 남았어요`
-      : '총학점은 채웠어요';
 
-  const editLink = (
-    <button
-      type="button"
-      onClick={() => setIsEditing(true)}
-      className="-my-2 h-10 shrink-0 py-2 pl-2 text-[13px] font-semibold text-primary transition-colors duration-150 ease-out hover:text-primary-hover md:text-[14px]"
-    >
-      요건 수정
-    </button>
-  );
+  // 요건 타일: 전공(→ 전공핵심, 주전공 최소) · 복수전공(→ 핵심) · 부전공(→ 핵심) · 교양 · 자유선택
+  const tiles: TrackTile[] = [
+    {
+      key: 'major',
+      label: '전공',
+      earned: major.earned,
+      enrolled: major.enrolled,
+      planned: major.planned,
+      required: major.required,
+      prior: priorMajor,
+      subs: [
+        {
+          key: 'major-core',
+          label: '전공핵심',
+          shortLabel: '핵심',
+          earned: major.requiredMin.earned,
+          enrolled: major.requiredMin.enrolled ?? 0,
+          planned: major.requiredMin.planned ?? 0,
+          required: major.requiredMin.required,
+          prior: priorMajorRequired,
+        },
+        ...(minorPrimaryMajorMin
+          ? [{
+              key: 'major-min',
+              label: '주전공 최소',
+              shortLabel: '주전공 최소',
+              earned: minorPrimaryMajorMin.earned,
+              required: minorPrimaryMajorMin.required,
+            }]
+          : []),
+      ],
+    },
+    ...(secondaryMajor
+      ? [{
+          key: 'secondary',
+          label: '복수전공',
+          earned: secondaryMajor.earned,
+          enrolled: secondaryMajor.enrolled,
+          planned: secondaryMajor.planned,
+          required: secondaryMajor.required,
+          prior: priorSecondaryMajor,
+          subs: [{
+            key: 'secondary-core',
+            label: '복수전공 핵심',
+            shortLabel: '핵심',
+            earned: secondaryMajor.requiredMin.earned,
+            enrolled: secondaryMajor.requiredMin.enrolled ?? 0,
+            planned: secondaryMajor.requiredMin.planned ?? 0,
+            required: secondaryMajor.requiredMin.required,
+            prior: priorSecondaryMajorRequired,
+          }],
+        }]
+      : []),
+    ...(minor
+      ? [{
+          key: 'minor',
+          label: '부전공',
+          earned: minor.earned,
+          enrolled: minor.enrolled,
+          planned: minor.planned,
+          required: minor.required,
+          prior: priorMinor,
+          subs: [{
+            key: 'minor-core',
+            label: '부전공 핵심',
+            shortLabel: '핵심',
+            earned: minor.requiredMin.earned,
+            enrolled: minor.requiredMin.enrolled ?? 0,
+            planned: minor.requiredMin.planned ?? 0,
+            required: minor.requiredMin.required,
+            prior: priorMinorRequired,
+          }],
+        }]
+      : []),
+    {
+      key: 'general',
+      label: '교양',
+      earned: general.earned,
+      enrolled: general.enrolled,
+      planned: general.planned,
+      required: general.required,
+      prior: priorGeneral,
+      subs: [],
+    },
+    ...(free.required > 0
+      ? [{ key: 'free', label: '자유선택', ...free, prior: priorFree, subs: [] }]
+      : []),
+  ];
+
+  const editorInitialData = {
+    majorType: requirement.majorType,
+    totalCredits: requirement.totalCredits,
+    primaryMajorCredits: requirement.primaryMajorCredits,
+    primaryMajorRequiredMin: requirement.primaryMajorRequiredMin,
+    generalCredits: requirement.generalCredits,
+    secondaryMajorCredits: requirement.secondaryMajorCredits,
+    secondaryMajorRequiredMin: requirement.secondaryMajorRequiredMin,
+    minorCredits: requirement.minorCredits,
+    minorRequiredMin: requirement.minorRequiredMin,
+    minorPrimaryMajorMin: requirement.minorPrimaryMajorMin,
+    earnedTotalCredits: requirement.earnedTotalCredits || 0,
+    earnedPrimaryMajorCredits: requirement.earnedPrimaryMajorCredits || 0,
+    earnedGeneralCredits: requirement.earnedGeneralCredits || 0,
+    earnedPrimaryMajorRequiredCredits: requirement.earnedPrimaryMajorRequiredCredits || 0,
+    earnedSecondaryMajorCredits: requirement.earnedSecondaryMajorCredits,
+    earnedSecondaryMajorRequiredCredits: requirement.earnedSecondaryMajorRequiredCredits,
+    earnedMinorCredits: requirement.earnedMinorCredits,
+    earnedMinorRequiredCredits: requirement.earnedMinorRequiredCredits,
+    priorCutoffYear: requirement.priorCutoffYear,
+    priorCutoffTerm: requirement.priorCutoffTerm,
+  };
+
+  const legendItems = [
+    { key: 'completed' as const, value: shown.completed },
+    { key: 'enrolled' as const, value: shown.enrolled },
+    { key: 'planned' as const, value: shown.planned },
+  ];
+
+  if (isMobile) {
+    return (
+      <>
+        <section aria-labelledby="req-title" className="flex flex-col border-b border-line px-5 py-3.5">
+          <div className="flex items-baseline justify-between gap-3 text-[13px] leading-[18px]">
+            <span className="min-w-0 text-ink-2">{caption}</span>
+            <span className="shrink-0 font-semibold text-ink">
+              {total.earned} / {total.required}학점
+            </span>
+          </div>
+          <Headline remaining={remaining} allMet={allRequirementsMet} className={cn('mt-1.5', MOBILE_HEADLINE)} />
+          <ProgressBar
+            tone="accent"
+            size="md"
+            className="mt-3.5"
+            completed={total.earned}
+            enrolled={total.enrolled}
+            planned={total.planned}
+            total={total.required}
+            label={barLabel}
+          />
+          <div className="mt-2.5 flex items-center justify-between gap-2.5">
+            {/* Mobile 범례: 표식 9×9px · 표식과 글자 간격 6px (공용 범례의 10px·7px를 이 호출에서만 덮어씀) */}
+            <ProgressLegend
+              tone="accent"
+              items={legendItems}
+              className="gap-x-3 text-[12px] leading-4 [&>li]:gap-1.5 [&>li>span:first-child]:h-[9px] [&>li>span:first-child]:w-[9px]"
+            />
+            {total.required > 0 && (
+              <span className="shrink-0 text-[12px] leading-4 font-semibold whitespace-nowrap text-accent">계획 반영 시 {projected}%</span>
+            )}
+          </div>
+          <div className="mt-3.5 flex items-center gap-3 border-t border-line pt-3">
+            <div className={cn('grid min-w-0 flex-1 gap-x-3 gap-y-2.5', MOBILE_TILE_COLUMNS[Math.min(tiles.length, 4)])}>
+              {tiles.map((tile) => (
+                <MobileRequirementTile key={tile.key} tile={tile} />
+              ))}
+            </div>
+            <button
+              type="button"
+              data-export-ignore
+              onClick={() => setIsEditing(true)}
+              aria-label="요건 수정"
+              {...focusTarget('edit-requirements')}
+              // 보이는 자리는 디자인대로 32px 열, 조작 영역은 왼쪽 간격(12px)까지 넓혀 44×44
+              className="-my-1 -ml-3 inline-flex h-11 w-11 shrink-0 items-center justify-end rounded-[10px] text-accent hover:text-accent-hover"
+            >
+              <PenLine aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={2} />
+            </button>
+          </div>
+        </section>
+        {renderEditor(editorInitialData)}
+      </>
+    );
+  }
 
   return (
-    <section
-      aria-labelledby="req-title"
-      className="grid grid-cols-1 md:grid-cols-[repeat(auto-fit,minmax(min(420px,100%),1fr))] md:gap-14 md:border-y md:border-line-2 md:pt-8 md:pb-9"
-    >
-      {/* 졸업까지: 큰 숫자 하나 + 진행 바 */}
-      <div className="flex min-w-0 flex-col pb-7 md:pb-0">
-        <h2 id="req-title" className="m-0 text-[15px] leading-[22px] font-medium text-ink-2">졸업까지</h2>
-        <p className="mt-1 mb-0 text-[30px] leading-[38px] font-bold tracking-[-0.03em] text-ink md:mt-1.5 md:text-[44px] md:leading-[52px]">
-          {headline}
-        </p>
-        <div className="mt-5 md:mt-7">
-          <StackedBar earned={total.earned} enrolled={total.enrolled} planned={total.planned} required={total.required} label={barLabel} />
+    <>
+      <section aria-labelledby="req-title" className="flex flex-wrap items-end gap-x-16 gap-y-7">
+        {/* 졸업까지: 문장 하나 + 3단 채움 바 + 범례 */}
+        <div className="flex min-w-0 flex-[1_1_360px] flex-col">
+          <Headline remaining={remaining} allMet={allRequirementsMet} className={DESKTOP_HEADLINE} />
+          <ProgressBar
+            tone="accent"
+            size="md"
+            className="mt-[18px]"
+            completed={total.earned}
+            enrolled={total.enrolled}
+            planned={total.planned}
+            total={total.required}
+            label={barLabel}
+          />
+          {/* 범례가 길면 왼쪽 안에서 줄을 바꾸고, '계획 반영 시'는 첫 줄 오른쪽에 남긴다 */}
+          <div className="mt-3 flex items-start justify-between gap-x-4 text-[13px] leading-[18px] text-ink-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-4 gap-y-1.5">
+              <ProgressLegend tone="accent" items={[...legendItems, { key: 'unplanned', value: unplanned }]} />
+              {priorTotal > 0 && <span>기이수 {priorTotal} 포함</span>}
+              {overflow > 0 && (
+                <span>
+                  초과 <span className="font-bold text-ink">{overflow}</span>
+                </span>
+              )}
+            </div>
+            {total.required > 0 && (
+              <span className="shrink-0 font-semibold whitespace-nowrap text-accent">계획 반영 시 {projected}%</span>
+            )}
+          </div>
         </div>
-        <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-[13px] leading-[18px] md:mt-3 md:text-[14px] md:leading-5">
-          <span className="font-semibold tabular-nums text-ink">
-            {total.earned} / {total.required}학점 <span className="font-medium text-ink-2">· 이수 {total.percentage}%</span>
-          </span>
-          {total.required > 0 && (
-            <span className="font-semibold text-primary">계획 반영 시 {projected}%</span>
-          )}
-        </div>
-        <p className="mt-1.5 mb-0 text-[13px] leading-[18px] text-ink-2 tabular-nums">
-          이수 {total.earned}
-          {priorTotal > 0 && <> (기이수 {priorTotal} 포함)</>}
-          {' · '}수강중 {total.enrolled} · 예정 {total.planned} · 미계획 {unplanned}
-        </p>
-      </div>
 
-      <MobileBand />
-
-      {/* 요건 리스트: 행마다 이수·수강중·예정 보조 설명 */}
-      <div className="flex min-w-0 flex-col py-2 md:py-0">
-        <div className="flex h-12 items-center justify-between md:hidden">
-          <h2 className="m-0 text-[16px] leading-6 font-bold text-ink">졸업 요건</h2>
-          {editLink}
+        {/* 요건 타일 */}
+        <div className="flex min-w-0 flex-[1.25_1_420px] flex-col gap-3">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(150px,100%),1fr))] gap-x-8 gap-y-[18px]">
+            {tiles.map((tile) => (
+              <RequirementTile key={tile.key} tile={tile} />
+            ))}
+          </div>
+          <div data-export-ignore className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[12px] leading-4 text-ink-2">
+            <span>과목 블록을 누르면 바로 반영돼요</span>
+            <button
+              type="button"
+              onClick={() => setIsEditing(true)}
+              {...focusTarget('edit-requirements')}
+              className="-my-2 inline-flex h-9 items-center rounded-[8px] px-1.5 text-[13px] font-semibold text-accent hover:bg-fill hover:text-accent-hover"
+            >
+              요건 수정
+            </button>
+          </div>
         </div>
-        <TrackRow label="전공" earned={major.earned} enrolled={major.enrolled} planned={major.planned} required={major.required} prior={priorMajor} />
-        <TrackRow label="전공핵심" sub earned={major.requiredMin.earned} enrolled={major.requiredMin.enrolled ?? 0} planned={major.requiredMin.planned ?? 0} required={major.requiredMin.required} prior={priorMajorRequired} />
-        {minorPrimaryMajorMin && (
-          <TrackRow label="주전공 최소" sub earned={minorPrimaryMajorMin.earned} required={minorPrimaryMajorMin.required} />
-        )}
-        {secondaryMajor && (
-          <>
-            <TrackRow label="복수전공" earned={secondaryMajor.earned} enrolled={secondaryMajor.enrolled} planned={secondaryMajor.planned} required={secondaryMajor.required} prior={priorSecondaryMajor} />
-            <TrackRow label="복수전공 핵심" sub earned={secondaryMajor.requiredMin.earned} enrolled={secondaryMajor.requiredMin.enrolled ?? 0} planned={secondaryMajor.requiredMin.planned ?? 0} required={secondaryMajor.requiredMin.required} prior={priorSecondaryMajorRequired} />
-          </>
-        )}
-        {minor && (
-          <>
-            <TrackRow label="부전공" earned={minor.earned} enrolled={minor.enrolled} planned={minor.planned} required={minor.required} prior={priorMinor} />
-            <TrackRow label="부전공 핵심" sub earned={minor.requiredMin.earned} enrolled={minor.requiredMin.enrolled ?? 0} planned={minor.requiredMin.planned ?? 0} required={minor.requiredMin.required} prior={priorMinorRequired} />
-          </>
-        )}
-        <TrackRow label="교양" earned={general.earned} enrolled={general.enrolled} planned={general.planned} required={general.required} prior={priorGeneral} />
-        {free.required > 0 && (
-          <TrackRow label="자유선택" earned={free.earned} enrolled={free.enrolled} planned={free.planned} required={free.required} prior={priorFree} />
-        )}
-        <div className="hidden flex-wrap items-center justify-between gap-4 pt-3 md:flex">
-          <span className="text-[13px] leading-[18px] text-ink-2">과목의 상태를 누르면 바로 반영돼요</span>
-          {editLink}
-        </div>
-      </div>
-    </section>
+      </section>
+      {renderEditor(editorInitialData)}
+    </>
   );
 }
