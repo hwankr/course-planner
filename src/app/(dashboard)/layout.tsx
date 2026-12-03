@@ -543,8 +543,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         {/* 디자인 <main>: 세로 flex, 간격 20(데스크톱) / 12(모바일). 여백 28·32·64 / 모바일 12·12·24.
             모바일 아래 24는 아트보드(고정 높이라 0)와 다른 의도된 값 — 마지막 내용과 하단 탭 사이 여백.
             [data-main-flush](수강 계획)에서는 여백·간격 0, 최대 폭 없음.
-            모바일 가터 12(v2). 아직 옮기지 않은 화면의 v1 띠(-mx-5, 가터 20 기준)가 8px 넘치므로
-            모바일에서는 가로 넘침을 잘라 띠가 화면 끝에 맞게 한다. clip은 스크롤 컨테이너를 만들지 않아 sticky가 유지된다. */}
+            모바일 가터 12(v2). 가터까지 닿는 가로 스크롤 띠(통계 필터 -mx-3 · 좁은 달력 -mx-2 등)가 화면 밖으로
+            나가지 않도록 모바일에서는 가로 넘침을 잘라 둔다. clip은 스크롤 컨테이너를 만들지 않아 sticky가 유지된다. */}
         <main className="flex w-full max-w-[2400px] flex-col gap-3 px-3 pt-3 pb-6 max-md:overflow-x-clip md:gap-5 md:px-8 md:pt-7 md:pb-16 has-[[data-main-flush]]:max-w-none has-[[data-main-flush]]:gap-0 has-[[data-main-flush]]:p-0">
           <ErrorBoundary>
             <OnboardingGuard>{children}<GuestPlanImportPrompt /></OnboardingGuard>

@@ -22,9 +22,8 @@ export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> 
   /**
    * box: 폼 입력 — 1px Control 테두리 상자, 둥글기 10, 포커스 2px Accent (기본)
    * search: 검색 — 같은 상자, 높이 44 · 14px, 왼쪽 Search 아이콘
-   * underline: v1 이름 호환 — v2에서는 box와 같게 그린다 (T2–T6에서 제거 예정)
    */
-  variant?: 'box' | 'search' | 'underline';
+  variant?: 'box' | 'search';
   /** 상자 크기: md 46·15px(기본) · sm 40·14px. search는 44·14px 고정 */
   fieldSize?: FieldSize;
   /** 바깥 래퍼 className */

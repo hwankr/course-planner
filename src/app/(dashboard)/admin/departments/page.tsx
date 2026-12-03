@@ -7,10 +7,30 @@ import { useAdminMutation, useAdminFormSession } from '../_components/useAdminMu
 import { invalidateAdminData } from '../_components/adminCache';
 import { useAuth } from '@/hooks/useAuth';
 import { useToastStore } from '@/stores/toastStore';
-import { Button, Input, Select } from '@/components/ui';
-import { AdminHeader, AdminRow, AdminLoading } from '../_components/AdminParts';
-import { AdminDialog } from '../_components/AdminDialog';
-import { Plus, Pencil, Trash2, Search, X } from 'lucide-react';
+import { Badge, Button, Input, Select } from '@/components/ui';
+import {
+  ADMIN_FILTER_WIDE,
+  ADMIN_ICON_BUTTON,
+  ADMIN_ICON_DANGER,
+  ADMIN_PAGE,
+  AdminHeader,
+  AdminList,
+  AdminListEmpty,
+  AdminListError,
+  AdminListLoading,
+  AdminLoading,
+  AdminPanel,
+  AdminResults,
+  AdminRow,
+  AdminSearch,
+  AdminToolbar,
+  ADMIN_CACHED_NOTE,
+  adminTarget,
+  rowFallbacks,
+  useAdminList,
+} from '../_components/AdminParts';
+import { AdminConfirmDialog, AdminDialog } from '../_components/AdminDialog';
+import { Plus, Pencil, Trash2 } from 'lucide-react';
 
 interface Department {
   _id: string;
@@ -42,9 +62,11 @@ export default function AdminDepartmentsPage() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<DepartmentForm>(EMPTY_FORM);
-  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  // 확인 대화상자 대상: 열 때의 이름을 함께 둔다(목록이 바뀌어도 대상 이름이 그대로 남게)
+  const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
 
-  const { data, isLoading, error } = useQuery<{ success: boolean; data: Department[] }>({
+  const departmentsQuery = useQuery<{ success: boolean; data: Department[] }>({
     queryKey: ['admin-departments'],
     queryFn: async () => {
       const res = await fetch('/api/departments');
@@ -53,6 +75,8 @@ export default function AdminDepartmentsPage() {
     },
     enabled: isAdmin && !authLoading,
   });
+  const data = departmentsQuery.data;
+  const list = useAdminList(departmentsQuery, 'departments-title');
 
   const { mutate: createDepartment, isPending: isCreating } = useAdminMutation({
     mutationFn: async (input: DepartmentForm) => {
@@ -72,8 +96,10 @@ export default function AdminDepartmentsPage() {
       addToast({ type: 'success', message: '학과가 생성되었습니다.' });
       if (formSession.isCurrent(sessionId)) closeForm();
     },
-    onError: (error: Error) => {
-      addToast({ type: 'warning', message: error.message });
+    onError: (error: Error, _variables, sessionId) => {
+      // 열린 폼의 요청이면 폼 안에 알린다(토스트는 가림막 뒤에 가린다). 이미 닫혔거나 다른 폼이면 토스트로
+      if (formSession.isCurrent(sessionId)) setFormError(error.message);
+      else addToast({ type: 'warning', message: error.message });
     },
   }, formSession);
 
@@ -95,8 +121,9 @@ export default function AdminDepartmentsPage() {
       addToast({ type: 'success', message: '학과가 수정되었습니다.' });
       if (formSession.isCurrent(sessionId)) closeForm();
     },
-    onError: (error: Error) => {
-      addToast({ type: 'warning', message: error.message });
+    onError: (error: Error, _variables, sessionId) => {
+      if (formSession.isCurrent(sessionId)) setFormError(error.message);
+      else addToast({ type: 'warning', message: error.message });
     },
   }, formSession);
 
@@ -109,11 +136,12 @@ export default function AdminDepartmentsPage() {
     onSuccess: (_result, _variables, sessionId) => {
       void invalidateAdminData(queryClient, 'departments');
       addToast({ type: 'success', message: '학과가 삭제되었습니다.' });
-      if (formSession.isCurrent(sessionId)) setDeleteConfirmId(null);
+      if (formSession.isCurrent(sessionId)) setDeleting(null);
     },
     onError: (error: Error, _variables, sessionId) => {
+      // 실패하면 확인 대화상자를 닫고 토스트로 알린다(닫혀 있으니 가리지 않는다)
       addToast({ type: 'warning', message: error.message });
-      if (formSession.isCurrent(sessionId)) setDeleteConfirmId(null);
+      if (formSession.isCurrent(sessionId)) setDeleting(null);
     },
   }, formSession);
 
@@ -132,11 +160,13 @@ export default function AdminDepartmentsPage() {
   const colleges = [...new Set(departments.map(d => d.college).filter((college): college is string => !!college))].sort();
   const filtered = departments.filter(d => (!collegeFilter || d.college === collegeFilter) &&
     (!search || d.name.toLowerCase().includes(searchLower) || d.code.toLowerCase().includes(searchLower)));
+  const rowIds = filtered.map((dept) => dept._id);
 
 
   function openCreateForm() {
     setEditingId(null);
     setForm(EMPTY_FORM);
+    setFormError(null);
     formSession.begin();
     setShowForm(true);
   }
@@ -144,6 +174,7 @@ export default function AdminDepartmentsPage() {
   function openEditForm(dept: Department) {
     setEditingId(dept._id);
     setForm({ code: dept.code, name: dept.name, college: dept.college || '' });
+    setFormError(null);
     formSession.begin();
     setShowForm(true);
   }
@@ -152,16 +183,19 @@ export default function AdminDepartmentsPage() {
     setShowForm(false);
     setEditingId(null);
     setForm(EMPTY_FORM);
+    setFormError(null);
   }
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (isCreating || isUpdating) return;
-    if (!form.code.trim() || !form.name.trim()) {
-      addToast({ type: 'warning', message: '학과 코드와 이름은 필수입니다.' });
-      return;
-    }
+  /** 입력을 바꾸면 이전 서버 오류는 지운다 */
+  function editForm(patch: Partial<DepartmentForm>) {
+    setForm((prev) => ({ ...prev, ...patch }));
+    setFormError(null);
+  }
 
+  // 필수 칸(학과 코드 · 학과명)은 대화상자가 검사한 뒤에 부른다
+  function handleSubmit() {
+    if (isCreating || isUpdating) return;
+    setFormError(null);
     const payload = {
       code: form.code.trim(),
       name: form.name.trim(),
@@ -175,174 +209,145 @@ export default function AdminDepartmentsPage() {
     }
   }
 
+  // 저장 요청 중에는 입력을 얼린다(읽기 전용 모양) — 돌아온 오류(예: 409 코드 중복)가 늘 지금 보이는 입력에 대한 것이 되게
   const isSaving = isCreating || isUpdating;
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
+    <div className={ADMIN_PAGE}>
       <AdminHeader
         title="학과 관리"
-        description={<>학과를 추가, 수정, 삭제할 수 있습니다. ({filtered.length}건)</>}
-        actions={<Button type="button" variant={showForm ? 'outline' : 'primary'} onClick={openCreateForm}><Plus aria-hidden="true" className="h-4 w-4" />학과 추가</Button>}
+        description="학과를 추가, 수정, 삭제할 수 있습니다."
+        actions={
+          <Button type="button" className="max-md:h-11" {...adminTarget('create')} onClick={openCreateForm}>
+            <Plus aria-hidden="true" className="h-4 w-4" strokeWidth={2.25} />
+            학과 추가
+          </Button>
+        }
       />
 
-      <Select aria-label="대학" value={collegeFilter} onChange={e => setCollegeFilter(e.target.value)}>
-        <option value="">전체 대학</option>
-        {colleges.map(college => <option key={college} value={college}>{college}</option>)}
-      </Select>
-      {/* Filters + Add Button */}
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[200px]">
-          <Input variant="search" aria-label="학과명 또는 코드로 검색..." className="pr-10"
-            type="text"
-            placeholder="학과명 또는 코드로 검색..."
+      <AdminPanel titleId="departments-title" title="학과 목록" meta={data ? `${filtered.length}건` : undefined} busy={list.updating}>
+        <AdminToolbar label="학과 필터">
+          <AdminSearch
+            label="학과명 또는 코드로 검색"
+            placeholder="학과명 또는 코드로 검색"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={setSearch}
           />
-          {search && (
-            <Button aria-label="검색 지우기" variant="text"
-              type="button"
-              onClick={() => setSearch('')}
-              size="icon" className="absolute right-0 top-1/2 -translate-y-1/2"
-            >
-              <X className="h-4 w-4" />
-            </Button>
-          )}
-        </div>
-      </div>
+          <Select aria-label="대학" fieldSize="sm" wrapperClassName={ADMIN_FILTER_WIDE} value={collegeFilter} onChange={e => setCollegeFilter(e.target.value)}>
+            <option value="">전체 대학</option>
+            {colleges.map(college => <option key={college} value={college}>{college}</option>)}
+          </Select>
+        </AdminToolbar>
 
-      {/* Loading */}
-      {isLoading && <AdminLoading />}
+        {/* 오류는 늘 같은 자리 — 다시 시도하는 동안에도 버튼이 남고, 앞서 불러온 목록이 있으면 그대로 아래에 둔다 */}
+        {list.failed && (
+          <AdminListError
+            message="학과 목록을 불러오는데 실패했습니다."
+            detail={list.cached ? ADMIN_CACHED_NOTE : undefined}
+            onRetry={() => void list.retry()}
+            retrying={list.retrying}
+            retryRef={list.retryRef}
+          />
+        )}
 
-      {/* Error */}
-      {error && (
-        <div role="alert" className="border-t border-line-2 py-8 text-[13px] text-ink-2">
-          학과 목록을 불러오는데 실패했습니다.
-        </div>
-      )}
+        {/* 결과 영역(늘 그려 둔다) — 앞 결과가 행이든 빈 문구든 다시 불러오는 동안 aria-busy */}
+        <AdminResults busy={list.updating}>
+        {list.loading && <AdminListLoading label="학과 목록을 불러오는 중" />}
 
-      {/* Empty */}
-      {!isLoading && !error && filtered.length === 0 && (
-        <div className="border-t border-line-2 py-12 text-center">
-          <Search className="mx-auto h-12 w-12 text-placeholder" />
-          <p className="mt-4 text-sm text-ink-2">
-            {search ? '검색 결과가 없습니다.' : '등록된 학과가 없습니다.'}
-          </p>
-        </div>
-      )}
+        {list.showData && filtered.length === 0 && (
+          <AdminListEmpty>{search || collegeFilter ? '검색 결과가 없습니다.' : '등록된 학과가 없습니다.'}</AdminListEmpty>
+        )}
 
-      {/* Department List */}
-      {!isLoading && filtered.length > 0 && (
-        <div className="border-t border-line-2">
-          {filtered.map((dept) => (
-            <AdminRow key={dept._id}>
-              <div className="flex items-center justify-between ">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex text-xs font-semibold text-ink-2">
-                      {dept.code}
-                    </span>
-                    <span className="text-sm font-medium text-ink">{dept.name}</span>
+        {list.showData && filtered.length > 0 && (
+          <AdminList aria-labelledby="departments-title">
+            {filtered.map((dept) => {
+              const nameId = `dept-name-${dept._id}`;
+              return (
+                <AdminRow key={dept._id} className="flex-row items-center gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                      <Badge variant="outline" tone="muted" className="shrink-0">{dept.code}</Badge>
+                      <span id={nameId} className="min-w-0 text-[15px] leading-[22px] font-semibold text-ink [overflow-wrap:anywhere]">
+                        {dept.name}
+                      </span>
+                    </p>
+                    <p className="m-0 mt-0.5 text-[12px] leading-4 text-ink-2">{dept.college || '단과대학 미지정'}</p>
                   </div>
-                  {dept.college && (
-                    <p className="mt-1 text-xs text-ink-2">{dept.college}</p>
-                  )}
-                </div>
-                <div className="flex items-center gap-2 ml-4 shrink-0">
-                  <Button aria-label="수정" variant="text"
-                    type="button"
-                    onClick={() => openEditForm(dept)}
-                    size="icon"
-                    title="수정"
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </Button>
-                  <Button aria-label="삭제" variant="textDanger"
-                    type="button"
-                    onClick={() => { formSession.begin(); setDeleteConfirmId(dept._id); }}
-                    size="icon"
-                    title="삭제"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            </AdminRow>
-          ))}
-        </div>
-      )}
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    <Button aria-label="수정" aria-describedby={nameId} title="수정" variant="text" size="icon"
+                      type="button" className={ADMIN_ICON_BUTTON} {...adminTarget('edit', dept._id)}
+                      onClick={() => openEditForm(dept)}
+                    >
+                      <Pencil aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={2} />
+                    </Button>
+                    <Button aria-label="삭제" aria-describedby={nameId} title="삭제" variant="textDanger" size="icon"
+                      type="button" className={ADMIN_ICON_DANGER} {...adminTarget('delete', dept._id)}
+                      onClick={() => { formSession.begin(); setDeleting({ id: dept._id, name: dept.name }); }}
+                    >
+                      <Trash2 aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={2} />
+                    </Button>
+                  </div>
+                </AdminRow>
+              );
+            })}
+          </AdminList>
+        )}
+        </AdminResults>
+      </AdminPanel>
 
       {/* Create/Edit Modal */}
       {showForm && (
-        <AdminDialog isPending={formSession.isPending} title={<>{editingId ? '학과 수정' : '학과 추가'}</>} onClose={closeForm} pending={isCreating || isUpdating}>
-            <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-              <div>
-                <Input label="학과 코드 *"
-                  type="text"
-                  value={form.code}
-                  onChange={(e) => setForm((prev) => ({ ...prev, code: e.target.value }))}
-                  placeholder="예: CSE"
-                  required
-                />
-              </div>
-              <div>
-                <Input label="학과명 *"
-                  type="text"
-                  value={form.name}
-                  onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                  placeholder="예: 컴퓨터공학과"
-                  required
-                />
-              </div>
-              <div>
-                <Input label="단과대학"
-                  type="text"
-                  value={form.college}
-                  onChange={(e) => setForm((prev) => ({ ...prev, college: e.target.value }))}
-                  placeholder="예: 공과대학"
-                />
-              </div>
-              <div className="flex items-center justify-end gap-3 pt-2">
-                <Button variant="text"
-                  type="button"
-                  onClick={closeForm}
-                  disabled={isSaving}
-                >
-                  취소
-                </Button>
-                <Button variant="primary"
-                  type="submit"
-                  disabled={isSaving}
-                >
-                  {isSaving ? '저장 중...' : editingId ? '수정' : '추가'}
-                </Button>
-              </div>
-            </form>
+        <AdminDialog
+          isPending={formSession.isPending}
+          title={editingId ? '학과 수정' : '학과 추가'}
+          onClose={closeForm}
+          onSubmit={handleSubmit}
+          error={formError}
+          submitLabel={editingId ? '수정' : '추가'}
+          pending={isSaving}
+          fallbackFocus={() => (editingId ? rowFallbacks('edit', rowIds, editingId) : ['[data-admin-action="create"]'])}
+        >
+          {(fieldError) => (
+            <>
+              <Input id="d-code" readOnly={isSaving} label="학과 코드 *"
+                type="text"
+                value={form.code}
+                onChange={(e) => editForm({ code: e.target.value })}
+                placeholder="예: CSE"
+                required
+                error={fieldError('d-code')}
+              />
+              <Input id="d-name" readOnly={isSaving} label="학과명 *"
+                type="text"
+                value={form.name}
+                onChange={(e) => editForm({ name: e.target.value })}
+                placeholder="예: 컴퓨터공학과"
+                required
+                error={fieldError('d-name')}
+              />
+              <Input id="d-college" readOnly={isSaving} label="단과대학"
+                type="text"
+                value={form.college}
+                onChange={(e) => editForm({ college: e.target.value })}
+                placeholder="예: 공과대학"
+              />
+            </>
+          )}
         </AdminDialog>
       )}
 
-      {/* Delete Confirmation Modal */}
-      {deleteConfirmId && (
-        <AdminDialog isPending={formSession.isPending} title={<>학과 삭제</>} onClose={() => setDeleteConfirmId(null)} pending={isDeleting}>
-            <p className="mt-2 text-sm text-ink-2">
-              정말로 이 학과를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
-            </p>
-            <div className="mt-4 flex items-center justify-end gap-3">
-              <Button variant="text"
-                type="button"
-                disabled={isDeleting} onClick={() => { if (!formSession.isPending()) setDeleteConfirmId(null); }}
-              >
-                취소
-              </Button>
-              <Button variant="textDanger"
-                type="button"
-                disabled={isDeleting}
-                onClick={() => { if (!isDeleting) deleteDepartment(deleteConfirmId); }}
-              >
-                삭제
-              </Button>
-            </div>
-        </AdminDialog>
+      {/* Delete Confirmation */}
+      {deleting && (
+        <AdminConfirmDialog
+          isPending={formSession.isPending}
+          title="학과 삭제"
+          description={<>‘{deleting.name}’ 학과를 정말로 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.</>}
+          onClose={() => setDeleting(null)}
+          onConfirm={() => { if (!isDeleting) deleteDepartment(deleting.id); }}
+          pending={isDeleting}
+          pendingLabel="삭제 중..."
+          fallbackFocus={() => rowFallbacks('delete', rowIds, deleting.id)}
+        />
       )}
     </div>
   );

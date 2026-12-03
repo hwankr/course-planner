@@ -1,11 +1,20 @@
 import * as React from 'react';
 import { forwardRef } from 'react';
 import { cn } from '@/lib/utils';
-import { STATUS_LABELS, type CourseStatusValue } from './StatusText';
 
 // v2 "상태는 채움으로" (Foundations "상태 — 채움", Components "과목 행"):
 // 이수 = 꽉 찬 남색 · 수강중 = 파랑 · 예정 = 흰 바탕 + 옅은 파랑 테두리 · 재수강 = 옅은 빨강 면.
 // 1.5px 테두리, 둥글기 999, 13/600, 아이콘 14px.
+
+export type CourseStatusValue = 'planned' | 'enrolled' | 'completed' | 'failed';
+
+/** 상태 이름 (StatusChip · 과목 카드 · 도움말 범례가 같은 글자를 쓴다) */
+export const STATUS_LABELS: Record<CourseStatusValue, string> = {
+  planned: '예정',
+  enrolled: '수강중',
+  completed: '이수',
+  failed: '재수강',
+};
 
 /** 상태별 채움·테두리·글자 클래스 */
 export const STATUS_FILL_CLASS: Record<CourseStatusValue, string> = {

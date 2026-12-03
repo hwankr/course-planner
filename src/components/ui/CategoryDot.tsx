@@ -38,7 +38,7 @@ export const CATEGORY_ORDER: RequirementCategory[] = [
 ];
 
 /** 진한 색 면 — 필터 점 · 로드맵 블록(이수·수강중) */
-export const CATEGORY_DOT_CLASS: Record<RequirementCategory, string> = {
+export const CATEGORY_SOLID_BG_CLASS: Record<RequirementCategory, string> = {
   major_required: 'bg-cat-major-required',
   major_compulsory: 'bg-cat-major-compulsory',
   major_elective: 'bg-cat-major-elective',
@@ -47,9 +47,6 @@ export const CATEGORY_DOT_CLASS: Record<RequirementCategory, string> = {
   teaching: 'bg-cat-teaching',
   free_elective: 'bg-cat-free-elective',
 };
-
-/** 진한 색 = CATEGORY_DOT_CLASS 와 같은 값 (v2 이름) */
-export const CATEGORY_SOLID_BG_CLASS = CATEGORY_DOT_CLASS;
 
 /** 진한 색 테두리 — 예정 로드맵 블록 */
 export const CATEGORY_SOLID_BORDER_CLASS: Record<RequirementCategory, string> = {
@@ -109,7 +106,7 @@ const NAME_TO_CATEGORY = Object.fromEntries(
 /** 카테고리 키('major_required') 또는 한글 이름('전공핵심')을 키로 정규화. 모르면 자유선택. */
 export function resolveCategory(category?: RequirementCategory | string | null): RequirementCategory {
   if (!category) return 'free_elective';
-  if (category in CATEGORY_DOT_CLASS) return category as RequirementCategory;
+  if (category in CATEGORY_SOLID_BG_CLASS) return category as RequirementCategory;
   return NAME_TO_CATEGORY[category] ?? 'free_elective';
 }
 
@@ -128,7 +125,7 @@ export function CategoryDot({ category, className, size = 'sm' }: CategoryDotPro
       className={cn(
         'inline-block shrink-0',
         size === 'sm' ? 'h-2 w-2 rounded-[2px]' : 'h-2.5 w-2.5 rounded-[3px]',
-        CATEGORY_DOT_CLASS[resolveCategory(category)],
+        CATEGORY_SOLID_BG_CLASS[resolveCategory(category)],
         className
       )}
     />
@@ -212,7 +209,7 @@ export function CategoryBlock({ category, state, className }: CategoryBlockProps
       aria-hidden="true"
       className={cn(
         'inline-block shrink-0 rounded-[3px]',
-        (state === 'completed' || state === 'enrolled') && CATEGORY_DOT_CLASS[key],
+        (state === 'completed' || state === 'enrolled') && CATEGORY_SOLID_BG_CLASS[key],
         state === 'planned' && ['border-[1.5px]', CATEGORY_TINT_BG_CLASS[key], CATEGORY_SOLID_BORDER_CLASS[key]],
         state === 'failed' && CATEGORY_STRIPE_CLASS[key],
         className

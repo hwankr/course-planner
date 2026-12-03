@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 // Main·Mobile 머리): 이수 → 수강중 → 예정 → 미계획(바탕). 칸 사이 2px.
 //
 // 톤 두 가지가 디자인에 있다.
-// - navy  : 이수 Navy · 수강중 Accent · 예정 #A9BEF4, 바탕 #DDE3EC (Foundations · Components · Landing)
+// - navy  : 이수 Navy · 수강중 Accent · 예정 Accent line, 바탕 Track (Foundations · Components · Landing)
 // - accent: 이수 Accent · 수강중 Accent 50% · 예정 Accent 22%, 바탕 Line (Main · Mobile 수강 계획 화면)
 
 export const PROGRESS_TONE_CLASS = {

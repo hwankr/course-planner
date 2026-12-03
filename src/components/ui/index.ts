@@ -18,7 +18,6 @@ export {
   CATEGORY_NAMES,
   CATEGORY_CODES,
   CATEGORY_ORDER,
-  CATEGORY_DOT_CLASS,
   CATEGORY_SOLID_BG_CLASS,
   CATEGORY_SOLID_BORDER_CLASS,
   CATEGORY_TINT_BG_CLASS,
@@ -26,9 +25,8 @@ export {
   resolveCategory,
 } from './CategoryDot';
 export type { CategoryBlockState } from './CategoryDot';
-export { StatusText, STATUS_LABELS, STATUS_TEXT_CLASS } from './StatusText';
-export type { CourseStatusValue } from './StatusText';
-export { StatusChip, StatusButton, StatusGlyph, STATUS_FILL_CLASS } from './StatusChip';
+export { StatusChip, StatusButton, StatusGlyph, STATUS_FILL_CLASS, STATUS_LABELS } from './StatusChip';
+export type { CourseStatusValue } from './StatusChip';
 export { ProgressBar, ProgressLegend, getProgressWidths, clampProgressSegments, PROGRESS_TONE_CLASS } from './ProgressBar';
 export type { ProgressTone, ProgressSize } from './ProgressBar';
 export { SegmentedControl } from './SegmentedControl';

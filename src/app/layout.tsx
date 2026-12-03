@@ -35,7 +35,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="ko">
-      <body className="antialiased flex flex-col min-h-screen bg-white text-ink">
+      <body className="antialiased flex flex-col min-h-screen bg-surface text-ink">
         <div className="flex-1">
           <Providers>{children}</Providers>
         </div>

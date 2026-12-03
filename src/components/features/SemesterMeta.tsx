@@ -1,4 +1,3 @@
-import { STATUS_TEXT_CLASS } from '@/components/ui/StatusText';
 import { cn } from '@/lib/utils';
 
 type MetaCourse = {
@@ -72,7 +71,7 @@ export function SemesterMeta({
       {failed > 0 && (
         <>
           {' · '}
-          <span className={STATUS_TEXT_CLASS.failed}>재수강 {failed}</span>
+          <span className="font-semibold text-negative-strong">재수강 {failed}</span>
         </>
       )}
       {breakdown.length > 0 && <> · {breakdown.map((c) => `${c.label} ${c.credits}`).join(' · ')}</>}

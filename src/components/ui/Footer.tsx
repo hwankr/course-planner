@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { CopyEmail } from './CopyEmail';
 import { LogoMark } from './LogoMark';
 
-// v2 푸터 (Landing footer): 짙은 남색 면, 흰 제목, #B7C5E6 링크 14/20, 최대 폭 1280 · 여백 48 32 40.
+// v2 푸터 (Landing footer): 짙은 남색 면(navy-deep), 흰 제목, on-navy-2 링크 14/20, 최대 폭 1280 · 여백 48 32 40.
 // 모바일에서는 모든 링크·버튼의 조작 높이 44(로고 링크 포함, T1-fix3).
 const LINK =
   'on-navy inline-flex min-h-11 items-center text-[14px] leading-5 text-on-navy-2 no-underline hover:text-white md:min-h-5';

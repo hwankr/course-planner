@@ -1,17 +1,40 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAdminMutation, useAdminFormSession } from '../_components/useAdminMutation';
 import { invalidateAdminData } from '../_components/adminCache';
 import { useAuth } from '@/hooks/useAuth';
 import { useToastStore } from '@/stores/toastStore';
-import { Button, Input, Select, Textarea, CategoryLabel } from '@/components/ui';
-import { AdminHeader, AdminRow, AdminLoading } from '../_components/AdminParts';
-import { AdminDialog, AdminConfirmDialog } from '../_components/AdminDialog';
-import { Plus, Pencil, Trash2, X, BookOpen } from 'lucide-react';
+import { Button, CategoryCode, FIELD_LABEL, FilterChip, Input, Select, Textarea, fieldHelperClass } from '@/components/ui';
+import {
+  ADMIN_FILTER,
+  ADMIN_FILTER_WIDE,
+  ADMIN_ICON_BUTTON,
+  ADMIN_ICON_DANGER,
+  ADMIN_PAGE,
+  AdminHeader,
+  AdminList,
+  AdminListEmpty,
+  AdminListError,
+  AdminListLoading,
+  AdminLoading,
+  AdminPanel,
+  AdminResults,
+  AdminRow,
+  AdminSearch,
+  AdminToolbar,
+  ADMIN_CACHED_NOTE,
+  adminTarget,
+  rowFallbacks,
+  useAdminList,
+  useAdminRetry,
+} from '../_components/AdminParts';
+import { AdminDialog, AdminConfirmDialog, type AdminProblem } from '../_components/AdminDialog';
+import { Plus, Pencil, Trash2 } from 'lucide-react';
 import { DEFAULT_CURRICULUM_YEAR } from '@/lib/constants';
+import { cn } from '@/lib/utils';
 import { buildOfficialCoursePayload, type CourseFormData } from './courseForm';
 import { AdminPagination } from '../_components/AdminPagination';
 import type { Pagination } from '@/types/admin';
@@ -40,8 +63,6 @@ interface CourseItem {
   description?: string;
   isActive: boolean;
 }
-
-
 
 // ============================================
 // Constants
@@ -106,7 +127,10 @@ export default function AdminCoursesPage() {
   const [showForm, setShowForm] = useState(false);
   const [editingCourse, setEditingCourse] = useState<CourseItem | null>(null);
   const [formData, setFormData] = useState<CourseFormData>(EMPTY_FORM);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  // 확인 대화상자 대상: 열 때의 이름을 함께 둔다(늦게 온 검색 결과로 목록이 바뀌어도 '선택한'으로 바뀌지 않게)
+  const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
+  const departmentFilterRef = useRef<HTMLSelectElement>(null);
 
   // ---- Queries ----
 
@@ -121,8 +145,10 @@ export default function AdminCoursesPage() {
     return params.toString();
   };
 
-  const { data: coursesData, isLoading, error } = useQuery<{ success: boolean; data: CourseItem[]; pagination: Pagination }>({
-    queryKey: ['admin-courses', searchTerm, departmentFilter, categoryFilter, yearFilter, page],
+  // 필터 · 쪽을 바꾸는 동안 앞 목록을 그대로 보여 준다(목록과 쪽 넘김 버튼이 사라졌다 생기지 않아 포커스가 남는다)
+  const coursesKey = ['admin-courses', searchTerm, departmentFilter, categoryFilter, yearFilter, page] as const;
+  const coursesQuery = useQuery<{ success: boolean; data: CourseItem[]; pagination: Pagination }>({
+    queryKey: coursesKey,
     queryFn: async () => {
       const qs = buildQueryString();
       const res = await fetch(`/api/courses${qs ? `?${qs}` : ''}`);
@@ -130,6 +156,7 @@ export default function AdminCoursesPage() {
       return res.json();
     },
     enabled: isAdmin && !authLoading,
+    placeholderData: keepPreviousData,
   });
 
   const { data: departmentsData, isError: departmentsError, refetch: retryDepartments } = useQuery<{ success: boolean; data: DepartmentItem[] }>({
@@ -141,6 +168,12 @@ export default function AdminCoursesPage() {
     },
     enabled: isAdmin && !authLoading,
   });
+
+  const coursesData = coursesQuery.data;
+  // 다시 시도 중 상태는 그 검색 · 필터 · 쪽에만 붙는다(대상을 바꾸면 앞 대상의 오류 · 대기 상태는 바로 빠진다)
+  const list = useAdminList(coursesQuery, 'courses-title', coursesKey);
+  // 학과 다시 시도: 성공하면 채워진 학과 필터로 포커스
+  const departmentsRetry = useAdminRetry(retryDepartments, () => departmentFilterRef.current);
 
   // ---- Mutations ----
 
@@ -162,8 +195,10 @@ export default function AdminCoursesPage() {
       addToast({ type: 'success', message: '과목이 생성되었습니다.' });
       if (formSession.isCurrent(sessionId)) closeForm();
     },
-    onError: (err: Error) => {
-      addToast({ type: 'warning', message: err.message });
+    onError: (err: Error, _variables, sessionId) => {
+      // 열린 폼의 요청이면 폼 안에 알린다(토스트는 가림막 뒤에 가린다). 이미 닫혔거나 다른 폼이면 토스트로
+      if (formSession.isCurrent(sessionId)) setFormError(err.message);
+      else addToast({ type: 'warning', message: err.message });
     },
   }, formSession);
 
@@ -195,8 +230,9 @@ export default function AdminCoursesPage() {
       addToast({ type: 'success', message: '과목이 수정되었습니다.' });
       if (formSession.isCurrent(sessionId)) closeForm();
     },
-    onError: (err: Error) => {
-      addToast({ type: 'warning', message: err.message });
+    onError: (err: Error, _variables, sessionId) => {
+      if (formSession.isCurrent(sessionId)) setFormError(err.message);
+      else addToast({ type: 'warning', message: err.message });
     },
   }, formSession);
 
@@ -210,11 +246,12 @@ export default function AdminCoursesPage() {
     onSuccess: (_result, _variables, sessionId) => {
       void invalidateAdminData(queryClient, 'courses');
       addToast({ type: 'success', message: '과목이 삭제되었습니다.' });
-      if (formSession.isCurrent(sessionId)) setDeletingId(null);
+      if (formSession.isCurrent(sessionId)) setDeleting(null);
     },
     onError: (err: Error, _variables, sessionId) => {
+      // 실패하면 확인 대화상자를 닫고 토스트로 알린다(닫혀 있으니 가리지 않는다)
       addToast({ type: 'warning', message: err.message });
-      if (formSession.isCurrent(sessionId)) setDeletingId(null);
+      if (formSession.isCurrent(sessionId)) setDeleting(null);
     },
   }, formSession);
 
@@ -223,6 +260,7 @@ export default function AdminCoursesPage() {
   const openCreateForm = () => {
     setEditingCourse(null);
     setFormData(EMPTY_FORM);
+    setFormError(null);
     formSession.begin();
     setShowForm(true);
   };
@@ -241,6 +279,7 @@ export default function AdminCoursesPage() {
       curriculumYear: yearFilter,
       description: course.description || '',
     });
+    setFormError(null);
     formSession.begin();
     setShowForm(true);
   };
@@ -249,27 +288,40 @@ export default function AdminCoursesPage() {
     setShowForm(false);
     setEditingCourse(null);
     setFormData(EMPTY_FORM);
+    setFormError(null);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isCreating || isUpdating) return;
-    if (!formData.code.trim() || !formData.name.trim() || formData.semesters.length === 0) {
-      addToast({ type: 'warning', message: '과목 코드, 과목명, 개설 학기는 필수입니다.' });
-      return;
+  /** 입력을 바꾸면 이전 서버 오류는 지운다 (알림은 늘 지금의 문제만) */
+  const editForm = (update: (prev: CourseFormData) => CourseFormData) => {
+    setFormData(update);
+    setFormError(null);
+  };
+
+  // 칸 규칙(필수 · 범위)은 대화상자가 읽는다. 여기서는 칸으로 표현할 수 없는 문제만
+  const validateForm = (): AdminProblem[] => {
+    const problems: AdminProblem[] = [];
+    if (!editingCourse && departmentsError) {
+      problems.push({ id: 'c-department', message: '학과 목록을 불러오지 못해 학과를 고를 수 없습니다. 학과 목록을 다시 불러와 주세요.' });
     }
+    if (formData.semesters.length === 0) problems.push({ id: 'c-semesters', message: '개설 학기를 하나 이상 선택해주세요.' });
+    return problems;
+  };
+
+  const handleSubmit = () => {
+    if (isCreating || isUpdating) return;
+    setFormError(null);
     if (editingCourse) {
       updateCourse({ id: editingCourse._id, data: formData });
     } else {
       try { buildOfficialCoursePayload(formData); } catch (error) {
-        addToast({ type: 'warning', message: (error as Error).message }); return;
+        setFormError((error as Error).message); return;
       }
       createCourse(formData);
     }
   };
 
   const toggleSemester = (sem: Semester) => {
-    setFormData((prev) => ({
+    editForm((prev) => ({
       ...prev,
       semesters: prev.semesters.includes(sem)
         ? prev.semesters.filter((s) => s !== sem)
@@ -289,202 +341,196 @@ export default function AdminCoursesPage() {
   }
 
   const courses = coursesData?.data ?? [];
+  const courseIds = courses.map((course) => course._id);
   const departments = departmentsData?.data ?? [];
+  // 저장 요청 중에는 입력을 얼린다(읽기 전용 모양) — 돌아온 오류가 늘 지금 보이는 입력에 대한 것이 되게
   const isSaving = isCreating || isUpdating;
+  const formTargetId = editingCourse?._id;
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
+    <div className={ADMIN_PAGE}>
       <AdminHeader
         title="과목 관리"
-        description={<>등록된 과목을 관리합니다. (총 {coursesData?.pagination.total ?? 0}건)</>}
-        actions={<Button type="button" variant={showForm ? 'outline' : 'primary'} onClick={openCreateForm}><Plus aria-hidden="true" className="h-4 w-4" />과목 추가</Button>}
+        description="등록된 과목을 관리합니다."
+        actions={
+          <Button type="button" className="max-md:h-11" {...adminTarget('create')} onClick={openCreateForm}>
+            <Plus aria-hidden="true" className="h-4 w-4" strokeWidth={2.25} />
+            과목 추가
+          </Button>
+        }
       />
 
-      {/* Filters */}
-      <div className="flex flex-wrap gap-3">
-        <div className="relative">
-          <Input variant="search" aria-label="과목명 또는 코드 검색" className="pr-10"
-            type="text"
+      <AdminPanel
+        titleId="courses-title"
+        title="과목 목록"
+        meta={coursesData ? `총 ${coursesData.pagination.total.toLocaleString()}건` : undefined}
+        busy={list.updating}
+      >
+        <AdminToolbar label="과목 필터">
+          <AdminSearch
+            label="과목명 또는 코드 검색"
             placeholder="과목명 또는 코드 검색"
             value={searchTerm}
-            onChange={(e) => { setPage(1); setSearchTerm(e.target.value); }}
+            onChange={(value) => { setPage(1); setSearchTerm(value); }}
           />
-          {searchTerm && (
-            <Button aria-label="검색 지우기" variant="text"
-              type="button"
-              onClick={() => { setPage(1); setSearchTerm(''); }}
-              size="icon" className="absolute right-0 top-1/2 -translate-y-1/2"
-            >
-              <X className="h-4 w-4" />
-            </Button>
-          )}
-        </div>
+          <Select ref={departmentFilterRef} aria-label="학과" fieldSize="sm" wrapperClassName={ADMIN_FILTER_WIDE}
+            value={departmentFilter}
+            onChange={(e) => { setPage(1); setDepartmentFilter(e.target.value); }}
+          >
+            <option value="">전체 학과</option>
+            {departments.map((dept) => (
+              <option key={dept._id} value={dept._id}>
+                {dept.name}
+              </option>
+            ))}
+          </Select>
+          <Select aria-label="카테고리" fieldSize="sm" wrapperClassName={ADMIN_FILTER}
+            value={categoryFilter}
+            onChange={(e) => { setPage(1); setCategoryFilter(e.target.value as RequirementCategory | ''); }}
+          >
+            <option value="">전체 카테고리</option>
+            {ALL_CATEGORIES.map((cat) => (
+              <option key={cat} value={cat}>
+                {CATEGORY_LABELS[cat]}
+              </option>
+            ))}
+          </Select>
+          <Select aria-label="기준 연도" fieldSize="sm" wrapperClassName={ADMIN_FILTER}
+            value={yearFilter}
+            onChange={(e) => { setPage(1); setYearFilter(Number(e.target.value)); }}
+          >
+            <option value={2025}>2025년</option>
+            <option value={2026}>2026년</option>
+          </Select>
+        </AdminToolbar>
 
-        <Select aria-label="학과"
-          value={departmentFilter}
-          onChange={(e) => { setPage(1); setDepartmentFilter(e.target.value); }}
-        >
-          <option value="">전체 학과</option>
-          {departments.map((dept) => (
-            <option key={dept._id} value={dept._id}>
-              {dept.name}
-            </option>
-          ))}
-        </Select>
+        {(departmentsError || departmentsRetry.retrying) && (
+          <AdminListError
+            message="학과 목록을 불러오는데 실패했습니다."
+            onRetry={() => void departmentsRetry.retry()}
+            retrying={departmentsRetry.retrying}
+            retryRef={departmentsRetry.retryRef}
+            retryLabel="학과 다시 시도"
+          />
+        )}
+        <AdminPagination pagination={coursesData?.pagination} pending={coursesQuery.isLoading || coursesQuery.isPlaceholderData} onPage={setPage} />
 
-        <Select aria-label="카테고리"
-          value={categoryFilter}
-          onChange={(e) => { setPage(1); setCategoryFilter(e.target.value as RequirementCategory | ''); }}
-        >
-          <option value="">전체 카테고리</option>
-          {ALL_CATEGORIES.map((cat) => (
-            <option key={cat} value={cat}>
-              {CATEGORY_LABELS[cat]}
-            </option>
-          ))}
-        </Select>
+        {/* 오류는 늘 같은 자리 — 다시 시도하는 동안에도 버튼이 남고, 앞서 불러온 목록이 있으면 그대로 아래에 둔다 */}
+        {list.failed && (
+          <AdminListError
+            message="과목 목록을 불러오는데 실패했습니다."
+            detail={list.cached ? ADMIN_CACHED_NOTE : undefined}
+            onRetry={() => void list.retry()}
+            retrying={list.retrying}
+            retryRef={list.retryRef}
+          />
+        )}
 
-        <Select aria-label="기준 연도"
-          value={yearFilter}
-          onChange={(e) => { setPage(1); setYearFilter(Number(e.target.value)); }}
-        >
-          <option value={2025}>2025년</option>
-          <option value={2026}>2026년</option>
-        </Select>
-      </div>
+        {/* 결과 영역(늘 그려 둔다) — 앞 결과가 행이든 빈 문구든 다시 불러오는 동안 aria-busy */}
+        <AdminResults busy={list.updating}>
+        {list.loading && <AdminListLoading label="과목 목록을 불러오는 중" />}
 
-      {departmentsError && <div role="alert" className="text-[13px] text-ink-2">학과 목록을 불러오는데 실패했습니다. <Button variant="outline" onClick={() => retryDepartments()}>학과 다시 시도</Button></div>}
-      <AdminPagination pagination={coursesData?.pagination} pending={isLoading} onPage={setPage} />
-      {/* Loading */}
-      {isLoading && <AdminLoading />}
+        {list.showData && courses.length === 0 && (
+          <AdminListEmpty>
+            {searchTerm || departmentFilter || categoryFilter ? '조건에 맞는 과목이 없습니다.' : '등록된 과목이 없습니다.'}
+          </AdminListEmpty>
+        )}
 
-      {/* Error */}
-      {error && (
-        <div role="alert" className="border-t border-line-2 py-8 text-[13px] text-ink-2">
-          과목 목록을 불러오는데 실패했습니다.
-        </div>
-      )}
-
-      {/* Empty */}
-      {!isLoading && !error && courses.length === 0 && (
-        <div className="border-t border-line-2 py-12 text-center">
-          <BookOpen className="mx-auto h-12 w-12 text-placeholder" />
-          <p className="mt-4 text-sm text-ink-2">등록된 과목이 없습니다.</p>
-        </div>
-      )}
-
-      {/* Course List */}
-      {!isLoading && courses.length > 0 && (
-        <div className="border-t border-line-2">
-          {courses.map((course) => (
-            <AdminRow key={course._id}>
-              <div>
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  {/* Course info */}
+        {list.showData && courses.length > 0 && (
+          <AdminList aria-labelledby="courses-title">
+            {courses.map((course) => {
+              const nameId = `course-name-${course._id}`;
+              const meta = [
+                course.category ? CATEGORY_LABELS[course.category] : null,
+                course.code,
+                `${course.credits}학점`,
+                course.department?.name,
+                course.semesters.length > 0 ? course.semesters.map((s) => SEMESTER_LABELS[s]).join(', ') : null,
+                course.recommendedYear ? `${course.recommendedYear}학년 권장` : null,
+              ].filter(Boolean);
+              return (
+                <AdminRow key={course._id} className="flex-row items-center gap-3">
+                  {course.category ? (
+                    <CategoryCode category={course.category} decorative />
+                  ) : (
+                    <span aria-hidden="true" className="h-9 w-9 shrink-0 rounded-[9px] bg-fill" />
+                  )}
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-bold text-ink">
-                        {course.code}
-                      </span>
-                      <span className="text-sm font-medium text-ink">
-                        {course.name}
-                      </span>
-                      <span className="inline-flex text-xs font-medium text-ink-2">
-                        {course.credits}학점
-                      </span>
-                      {course.category && (
-                        <CategoryLabel category={course.category} />
-                      )}
-                    </div>
-
-                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-2">
-                      {course.department && (
-                        <span>{course.department.name}</span>
-                      )}
-                      {course.semesters.length > 0 && (
-                        <span>
-                          {course.semesters.map((s) => SEMESTER_LABELS[s]).join(', ')}
-                        </span>
-                      )}
-                      {course.recommendedYear && (
-                        <span>{course.recommendedYear}학년 권장</span>
-                      )}
-                    </div>
+                    <p id={nameId} className="m-0 text-[15px] leading-[22px] font-semibold text-ink [overflow-wrap:anywhere]">
+                      {course.name}
+                    </p>
+                    <p className="m-0 mt-0.5 text-[12px] leading-4 text-ink-2 [overflow-wrap:anywhere]">{meta.join(' · ')}</p>
                   </div>
-
-                  {/* Actions */}
-                  <div className="flex items-center gap-2">
-                    <Button aria-label="수정" variant="text"
-                      type="button"
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    <Button aria-label="수정" aria-describedby={nameId} title="수정" variant="text" size="icon"
+                      type="button" className={ADMIN_ICON_BUTTON} {...adminTarget('edit', course._id)}
                       onClick={() => openEditForm(course)}
-                      size="icon"
-                      title="수정"
                     >
-                      <Pencil className="h-4 w-4" />
+                      <Pencil aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={2} />
                     </Button>
-                    {(
-                      <Button aria-label="삭제" variant="textDanger"
-                        type="button"
-                        onClick={() => { formSession.begin(); setDeletingId(course._id); }}
-                        size="icon"
-                        title="삭제"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    )}
+                    <Button aria-label="삭제" aria-describedby={nameId} title="삭제" variant="textDanger" size="icon"
+                      type="button" className={ADMIN_ICON_DANGER} {...adminTarget('delete', course._id)}
+                      onClick={() => { formSession.begin(); setDeleting({ id: course._id, name: course.name }); }}
+                    >
+                      <Trash2 aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={2} />
+                    </Button>
                   </div>
-                </div>
-              </div>
-            </AdminRow>
-          ))}
-        </div>
-      )}
+                </AdminRow>
+              );
+            })}
+          </AdminList>
+        )}
+        </AdminResults>
+      </AdminPanel>
 
       {/* Create/Edit Modal */}
       {showForm && (
-        <AdminDialog isPending={formSession.isPending} title={<>{editingCourse ? '과목 수정' : '과목 추가'}</>} onClose={closeForm} pending={isCreating || isUpdating}>
-
-            <form onSubmit={handleSubmit} className="space-y-4">
-              {/* Code */}
-              <div>
-                <Input label="과목 코드 *"
+        <AdminDialog
+          isPending={formSession.isPending}
+          title={editingCourse ? '과목 수정' : '과목 추가'}
+          description={editingCourse ? `${editingCourse.code} · ${editingCourse.name}` : `${formData.curriculumYear}년 교육과정에 공식 과목으로 추가합니다.`}
+          onClose={closeForm}
+          onSubmit={handleSubmit}
+          validate={validateForm}
+          error={formError}
+          submitLabel={editingCourse ? '수정' : '추가'}
+          size="lg"
+          pending={isSaving}
+          fallbackFocus={() => (formTargetId ? rowFallbacks('edit', courseIds, formTargetId) : ['[data-admin-action="create"]'])}
+        >
+          {(fieldError) => (
+            <>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <Input id="c-code" readOnly={isSaving} label="과목 코드 *"
                   type="text"
                   value={formData.code}
-                  onChange={(e) => setFormData((p) => ({ ...p, code: e.target.value }))}
+                  onChange={(e) => editForm((p) => ({ ...p, code: e.target.value }))}
                   placeholder="예: CSE1001"
                   required
+                  error={fieldError('c-code')}
                 />
-              </div>
-
-              {/* Name */}
-              <div>
-                <Input label="과목명 *"
+                <Input id="c-name" readOnly={isSaving} label="과목명 *"
                   type="text"
                   value={formData.name}
-                  onChange={(e) => setFormData((p) => ({ ...p, name: e.target.value }))}
+                  onChange={(e) => editForm((p) => ({ ...p, name: e.target.value }))}
                   placeholder="예: 프로그래밍 기초"
                   required
+                  error={fieldError('c-name')}
                 />
-              </div>
-
-              {/* Credits */}
-              <div>
-                <Input label="학점 *"
+                <Input id="c-credits" readOnly={isSaving} label="학점 *"
                   type="number"
+                  inputMode="numeric"
                   min={1}
                   max={12}
                   value={formData.credits}
-                  onChange={(e) => setFormData((p) => ({ ...p, credits: parseInt(e.target.value, 10) || 1 }))}
+                  onChange={(e) => editForm((p) => ({ ...p, credits: parseInt(e.target.value, 10) || 1 }))}
                   required
+                  error={fieldError('c-credits')}
                 />
-              </div>
-
-              {/* Department */}
-              <div>
-                <Select label="학과" required={!editingCourse} disabled={departmentsError}
+                <Select id="c-department" label={editingCourse ? '학과' : '학과 *'} required={!editingCourse} disabled={departmentsError || isSaving}
                   value={formData.department}
-                  onChange={(e) => setFormData((p) => ({ ...p, department: e.target.value }))}
+                  onChange={(e) => editForm((p) => ({ ...p, department: e.target.value }))}
+                  error={fieldError('c-department')}
                 >
                   <option value="">학과 선택</option>
                   {departments.map((dept) => (
@@ -493,13 +539,10 @@ export default function AdminCoursesPage() {
                     </option>
                   ))}
                 </Select>
-              </div>
-
-              {/* Category */}
-              <div>
-                <Select label="카테고리" required={!editingCourse}
+                <Select id="c-category" disabled={isSaving} label={editingCourse ? '카테고리' : '카테고리 *'} required={!editingCourse}
                   value={formData.category}
-                  onChange={(e) => setFormData((p) => ({ ...p, category: e.target.value as RequirementCategory | '' }))}
+                  onChange={(e) => editForm((p) => ({ ...p, category: e.target.value as RequirementCategory | '' }))}
+                  error={fieldError('c-category')}
                 >
                   <option value="">카테고리 없음</option>
                   {ALL_CATEGORIES.map((cat) => (
@@ -508,35 +551,10 @@ export default function AdminCoursesPage() {
                     </option>
                   ))}
                 </Select>
-              </div>
-
-              {!editingCourse && <>
-                <Input label="교육과정 연도" type="number" required min={2020} max={2100} value={formData.curriculumYear} onChange={e => setFormData(p => ({ ...p, curriculumYear: Number(e.target.value) }))} />
-                <Select label="권장 학기" value={formData.recommendedSemester} onChange={e => setFormData(p => ({ ...p, recommendedSemester: e.target.value as 'spring' | 'fall' }))}>
-                  <option value="spring">1학기</option><option value="fall">2학기</option>
-                </Select>
-              </>}
-              {/* Semesters */}
-              <fieldset>
-                <legend className="mb-2 text-[13px] font-semibold text-ink-2">개설 학기 *</legend>
-                <div className="flex flex-wrap gap-2">
-                  {ALL_SEMESTERS.map((sem) => (
-                    <Button aria-pressed={formData.semesters.includes(sem)} className={formData.semesters.includes(sem) ? "border-primary text-primary" : undefined} variant="outline"
-                      key={sem}
-                      type="button"
-                      onClick={() => toggleSemester(sem)}
-                    >
-                      {SEMESTER_LABELS[sem]}
-                    </Button>
-                  ))}
-                </div>
-              </fieldset>
-
-              {/* Recommended Year */}
-              <div>
-                <Select label="권장 학년" required={!editingCourse}
+                <Select id="c-year" disabled={isSaving} label={editingCourse ? '권장 학년' : '권장 학년 *'} required={!editingCourse}
                   value={formData.recommendedYear}
-                  onChange={(e) => setFormData((p) => ({ ...p, recommendedYear: e.target.value }))}
+                  onChange={(e) => editForm((p) => ({ ...p, recommendedYear: e.target.value }))}
+                  error={fieldError('c-year')}
                 >
                   <option value="">선택 안 함</option>
                   <option value="1">1학년</option>
@@ -544,37 +562,61 @@ export default function AdminCoursesPage() {
                   <option value="3">3학년</option>
                   <option value="4">4학년</option>
                 </Select>
+                {!editingCourse && (
+                  <>
+                    <Input id="c-curriculum" readOnly={isSaving} label="교육과정 연도 *" type="number" inputMode="numeric" required min={2020} max={2100}
+                      value={formData.curriculumYear}
+                      onChange={(e) => editForm((p) => ({ ...p, curriculumYear: Number(e.target.value) }))}
+                      error={fieldError('c-curriculum')}
+                    />
+                    <Select id="c-semester" disabled={isSaving} label="권장 학기" value={formData.recommendedSemester}
+                      onChange={(e) => editForm((p) => ({ ...p, recommendedSemester: e.target.value as 'spring' | 'fall' }))}
+                    >
+                      <option value="spring">1학기</option>
+                      <option value="fall">2학기</option>
+                    </Select>
+                  </>
+                )}
               </div>
 
-              {/* Description */}
-              <div>
-                <Textarea label="설명"
-                  value={formData.description}
-                  onChange={(e) => setFormData((p) => ({ ...p, description: e.target.value }))}
-                  placeholder="과목에 대한 설명을 입력하세요"
-                  rows={3}
-                />
-              </div>
+              <fieldset id="c-semesters" aria-describedby={fieldError('c-semesters') ? 'c-semesters-desc' : undefined} className="m-0 min-w-0 border-0 p-0">
+                <legend className={cn(FIELD_LABEL, 'p-0')}>개설 학기 *</legend>
+                <div className="flex flex-wrap gap-2">
+                  {ALL_SEMESTERS.map((sem) => (
+                    <FilterChip key={sem} disabled={isSaving} active={formData.semesters.includes(sem)} onClick={() => toggleSemester(sem)}>
+                      {SEMESTER_LABELS[sem]}
+                    </FilterChip>
+                  ))}
+                </div>
+                {fieldError('c-semesters') && (
+                  <p id="c-semesters-desc" className={fieldHelperClass(true)}>
+                    {fieldError('c-semesters')}
+                  </p>
+                )}
+              </fieldset>
 
-              {/* Actions */}
-              <div className="flex justify-end gap-2 pt-2">
-                <Button variant="text"
-                  type="button"
-                  onClick={closeForm}
-                >
-                  취소
-                </Button>
-                <Button variant="primary"
-                  type="submit"
-                  disabled={isSaving}
-                >
-                  {isSaving ? '저장 중...' : editingCourse ? '수정' : '추가'}
-                </Button>
-              </div>
-            </form>
+              <Textarea id="c-description" readOnly={isSaving} label="설명"
+                value={formData.description}
+                onChange={(e) => editForm((p) => ({ ...p, description: e.target.value }))}
+                placeholder="과목에 대한 설명을 입력하세요"
+                rows={3}
+              />
+            </>
+          )}
         </AdminDialog>
       )}
-      {deletingId && <AdminConfirmDialog isPending={formSession.isPending} title="과목 삭제" description="정말 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다." onClose={() => setDeletingId(null)} onConfirm={() => { if (!isDeleting) deleteCourse(deletingId); }} pending={isDeleting} />}
+      {deleting && (
+        <AdminConfirmDialog
+          isPending={formSession.isPending}
+          title="과목 삭제"
+          description={<>‘{deleting.name}’ 과목을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.</>}
+          onClose={() => setDeleting(null)}
+          onConfirm={() => { if (!isDeleting) deleteCourse(deleting.id); }}
+          pending={isDeleting}
+          pendingLabel="삭제 중..."
+          fallbackFocus={() => rowFallbacks('delete', courseIds, deleting.id)}
+        />
+      )}
     </div>
   );
 }

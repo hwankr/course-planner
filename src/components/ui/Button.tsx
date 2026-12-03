@@ -37,17 +37,10 @@ const buttonVariants = cva(
         textDanger: TEXT_DANGER,
         /** 파랑 글자 버튼 */
         textPrimary: TEXT_PRIMARY,
-        // ── 기존 호출처 호환 alias ──
-        default: PRIMARY,
-        destructive: TEXT_DANGER,
-        secondary: 'rounded-[10px] bg-fill text-ink hover:bg-line disabled:opacity-40',
-        ghost: TEXT,
-        // 링크형: 크기·여백·둥글기는 HEAD 와 같게(sm 36 · default 40 상자, 좌우 10) — 색만 v2 토큰
-        link: 'rounded-[8px] bg-transparent text-accent hover:text-accent-hover hover:underline underline-offset-4 disabled:opacity-40',
       },
       size: {
         /**
-         * 32 · 13px — 모바일 상단바 '오늘' 같은 작은 테두리 버튼. 모든 variant 에서 상자는 32px(링크형은 그 안 글자만 보임).
+         * 32 · 13px — 모바일 상단바 '오늘' 같은 작은 테두리 버튼. 모든 variant 에서 상자는 32px.
          * 조작 영역은 위아래로 넓혀 44이고, 넓힌 6px을 위아래 margin(my-1.5)으로 배치에서 확보해 줄바꿈·세로 배치에서도
          * 이웃 대상을 가로채지 않는다. 모바일에서는 한 글자 라벨도 폭 44 이상(min-w-11, 내용은 가운데).
          */
@@ -68,9 +61,7 @@ const buttonVariants = cva(
     },
     compoundVariants: [
       // 글자 버튼은 좌우 여백 12 (디자인: 초기화 padding 0 12px)
-      { variant: ['text', 'textDanger', 'textPrimary', 'ghost', 'destructive'], size: ['sm', 'default'], className: 'px-3' },
-      // 링크형 sm·default 는 HEAD 와 같은 좌우 10 (높이는 크기 그대로 36·40 — 높이를 덮어쓰지 않는다)
-      { variant: 'link', size: ['sm', 'default'], className: 'px-2.5' },
+      { variant: ['text', 'textDanger', 'textPrimary'], size: ['sm', 'default'], className: 'px-3' },
     ],
     defaultVariants: {
       variant: 'primary',
