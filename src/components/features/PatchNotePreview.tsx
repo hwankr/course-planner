@@ -1,5 +1,6 @@
 'use client';
 
+import { Badge } from '@/components/ui/Badge';
 import { cn } from '@/lib/utils';
 
 interface PatchNotePreviewProps {
@@ -23,16 +24,16 @@ export function PatchNotePreview({ title, content, version }: PatchNotePreviewPr
     : displayTitle;
 
   return (
-    <section aria-label="미리보기" className="flex flex-col gap-5 border-t border-line-2 pt-5">
+    <section aria-label="미리보기" className="flex flex-col gap-5 border-t border-line pt-5">
       <h3 className="m-0 text-[13px] leading-[18px] font-semibold text-ink-2">미리보기</h3>
 
       {/* Section 1: Notification Dropdown Preview */}
       <div className="flex flex-col gap-1.5">
         <p className="m-0 text-[12px] leading-4 font-medium text-ink-2">알림 드롭다운</p>
-        <div className="max-w-[360px] rounded-none border border-line-2 bg-white">
+        <div className="max-w-[320px] overflow-hidden rounded-2xl border border-line bg-surface">
           {/* SYNC: layout.tsx NotificationMenu item rendering */}
-          <div className="flex min-h-[56px] flex-col justify-center gap-0.5 px-4 py-2.5">
-            <span className="text-[14px] leading-5 font-medium text-ink">
+          <div className="flex min-h-14 flex-col justify-center gap-0.5 px-4 py-2.5">
+            <span className="text-[14px] leading-5 font-medium break-words text-ink">
               새로운 업데이트: {truncatedTitle}
             </span>
             <span className="text-[12px] leading-4 text-ink-2">업데이트 · 방금 전</span>
@@ -40,26 +41,33 @@ export function PatchNotePreview({ title, content, version }: PatchNotePreviewPr
         </div>
       </div>
 
-      {/* Section 2: Content Detail Preview */}
+      {/* Section 2: Content Detail Preview — SYNC: patch-notes/[id]/page.tsx 상세 패널 */}
       <div className="flex flex-col gap-1.5">
         <p className="m-0 text-[12px] leading-4 font-medium text-ink-2">업데이트 소식 상세</p>
-        <div className="flex flex-col border border-line-2 p-5">
-          <h4
-            className={cn(
-              'm-0 text-[22px] leading-[30px] font-bold tracking-[-0.02em] break-words md:text-[26px] md:leading-[34px]',
-              title.trim() ? 'text-ink' : 'text-placeholder'
-            )}
-          >
-            {displayTitle}
-          </h4>
-          <p className="m-0 mt-1.5 text-[13px] leading-[18px] text-ink-2 tabular-nums">
-            방금 전{version?.trim() && <> · {version.trim()}</>}
-          </p>
-          <div className="mt-5 max-h-64 overflow-y-auto border-t border-line-2 pt-5">
+        <div className="flex flex-col rounded-2xl border border-line bg-surface px-4 py-5 md:px-7 md:py-7">
+          <div className="flex flex-col gap-2.5 border-b border-line pb-5">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">
+              {version?.trim() && (
+                <Badge variant="outline" tone="ink" className="text-[13px]">
+                  {version.trim()}
+                </Badge>
+              )}
+              <span className="text-[13px] leading-[18px] text-ink-2">방금 전</span>
+            </div>
+            <h4
+              className={cn(
+                'm-0 text-[20px] leading-7 font-bold tracking-[-0.02em] [overflow-wrap:anywhere] md:text-[24px] md:leading-8',
+                title.trim() ? 'text-ink' : 'text-ink-2'
+              )}
+            >
+              {displayTitle}
+            </h4>
+          </div>
+          <div className="max-h-64 overflow-y-auto pt-5">
             <p
               className={cn(
-                'm-0 text-[15px] leading-6 break-words whitespace-pre-wrap',
-                content.trim() ? 'text-ink' : 'text-placeholder'
+                'm-0 text-[15px] leading-6 [overflow-wrap:anywhere] whitespace-pre-wrap',
+                content.trim() ? 'text-ink' : 'text-ink-2'
               )}
             >
               {displayContent}
