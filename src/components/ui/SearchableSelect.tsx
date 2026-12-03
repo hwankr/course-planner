@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useId } from 'react';
 import { cn } from '@/lib/utils';
-import { FIELD_BOX, FIELD_LABEL, FIELD_SIZE, type FieldSize } from './fieldStyles';
+import { FIELD_BOX, FIELD_ERROR, FIELD_LABEL, FIELD_SIZE, type FieldSize } from './fieldStyles';
 
 export interface SearchableSelectOption {
   value: string;
@@ -25,6 +25,10 @@ export interface SearchableSelectProps {
   fieldSize?: FieldSize;
   'aria-label'?: string;
   'aria-labelledby'?: string;
+  /** 입력 검증 실패 — 테두리를 Negative 로 그리고 보조기기에 알린다 (생략하면 기존과 같음) */
+  'aria-invalid'?: boolean;
+  /** 도움말 · 오류 안내 요소 id (생략하면 기존과 같음) */
+  'aria-describedby'?: string;
 }
 
 export function SearchableSelect({
@@ -39,6 +43,8 @@ export function SearchableSelect({
   fieldSize = 'md',
   'aria-label': ariaLabel,
   'aria-labelledby': ariaLabelledBy,
+  'aria-invalid': ariaInvalid,
+  'aria-describedby': ariaDescribedBy,
 }: SearchableSelectProps) {
   const generatedId = useId();
   const inputId = id ?? generatedId;
@@ -236,6 +242,8 @@ export function SearchableSelect({
           aria-activedescendant={activeOption ? getOptionId(activeIndex) : undefined}
           aria-label={ariaLabel}
           aria-labelledby={ariaLabelledBy}
+          aria-invalid={ariaInvalid || undefined}
+          aria-describedby={ariaDescribedBy}
           autoComplete="off"
           value={displayValue}
           onChange={handleInputChange}
@@ -243,7 +251,7 @@ export function SearchableSelect({
           onKeyDown={handleInputKeyDown}
           placeholder={placeholder}
           disabled={disabled}
-          className={cn('flex', FIELD_BOX, FIELD_SIZE[fieldSize], 'pr-12')}
+          className={cn('flex', FIELD_BOX, FIELD_SIZE[fieldSize], 'pr-12', ariaInvalid && FIELD_ERROR)}
         />
         {value && !disabled && (
           <button

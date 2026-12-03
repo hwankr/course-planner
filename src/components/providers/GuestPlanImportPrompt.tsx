@@ -3,8 +3,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button } from '@/components/ui';
-import { useDialogFocus } from '@/components/features/useDialogFocus';
+import { CircleAlert } from 'lucide-react';
+import { Button, Notice } from '@/components/ui';
+import {
+  PlannerDialog,
+  PlannerDialogBody,
+  PlannerDialogFooter,
+  PlannerDialogHeader,
+} from '@/components/features/PlannerDialog';
 import { useGuestPlanStore } from '@/stores/guestPlanStore';
 import { useGuestCourseStore } from '@/stores/guestCourseStore';
 import { useGuestStore } from '@/stores/guestStore';
@@ -19,6 +25,10 @@ async function request<T>(url: string, method = 'GET', body?: unknown): Promise<
   return result.data;
 }
 
+// 닫힌 뒤 포커스를 줄 곳: 수강 계획 화면이면 학기 영역 · 본문, 다른 화면이면 셸 본문(<main>)의 첫 조작 요소
+const CONTROL = ':is(a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]))';
+const IMPORT_FOCUS_FALLBACKS = [`[data-focus-start] ${CONTROL}`, `[data-planner-root] ${CONTROL}`, `main ${CONTROL}`];
+
 export function GuestPlanImportPrompt() {
   const { data: session, status } = useSession();
   const guestPlan = useGuestPlanStore(s => s.plan);
@@ -29,7 +39,6 @@ export function GuestPlanImportPrompt() {
   const [error, setError] = useState('');
   const [canResume, setCanResume] = useState(false);
   const busy = useRef(false);
-  const dialog = useRef<HTMLDivElement>(null);
   const userId = session?.user?.id;
   const dismissKey = `guest-import-later:${userId}`;
   const progressKey = `guest-import-progress:${userId}:${guestPlan?.id}`;
@@ -51,7 +60,6 @@ export function GuestPlanImportPrompt() {
     sessionStorage.setItem(dismissKey, 'true');
     setDismissed(true);
   };
-  useDialogFocus(dialog, open, { onEscape: later });
 
   const clearGuest = () => {
     useGuestStore.getState().clearAllGuestData();
@@ -118,18 +126,43 @@ export function GuestPlanImportPrompt() {
     }
   };
   if (!open) return null;
+  // 계획을 연 버튼 없이 저절로 뜨는 안내라, 닫힌 뒤 포커스는 연 순간의 요소(있으면) → 지금 화면 본문의 첫 조작 요소로 간다.
+  // PlannerDialog 틀: body 포털(가림막이 셸 사이드바 · 상단바 · 하단 탭까지 덮음) · 포커스 가두기 · Escape = 나중에.
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 px-5">
-      <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="guest-import-title" aria-describedby="guest-import-description" aria-busy={pending} className="w-full max-w-lg rounded-none border border-line-2 bg-white p-6 shadow-float">
-        <h2 id="guest-import-title" className="break-keep text-[22px] leading-[30px] font-bold text-ink">비회원으로 만든 계획을 가져올까요?</h2>
-        <p id="guest-import-description" className="mt-3 text-[14px] leading-5 text-ink-2">이 브라우저에 저장한 학기와 과목을 회원 계획으로 가져옵니다. 직접 만든 과목도 함께 가져오며, 원본 정보가 없는 과목은 건너뛴 개수를 알려드립니다.</p>
-        {error && <p role="alert" className="mt-3 text-[13px] text-negative">{error}</p>}
-        <div className="mt-6 flex flex-wrap justify-end gap-2">
-          <Button variant="ghost" disabled={pending} onClick={later}>나중에</Button>
-          <Button variant="outline" disabled={pending} onClick={clearGuest}>삭제</Button>
-          <Button isLoading={pending} disabled={pending} onClick={importPlan}>가져오기</Button>
-        </div>
-      </div>
-    </div>
+    <PlannerDialog
+      onClose={later}
+      labelledBy="guest-import-title"
+      describedBy="guest-import-description"
+      fallbackFocus={IMPORT_FOCUS_FALLBACKS}
+    >
+      <PlannerDialogHeader
+        id="guest-import-title"
+        title="비회원으로 만든 계획을 가져올까요?"
+        description="이 브라우저에 저장한 학기와 과목을 회원 계획으로 가져옵니다. 직접 만든 과목도 함께 가져오며, 원본 정보가 없는 과목은 건너뛴 개수를 알려드립니다."
+        descriptionId="guest-import-description"
+      />
+      {error && (
+        <PlannerDialogBody className="flex-none pb-0">
+          <Notice id="guest-import-error" role="alert" tone="negative" icon={<CircleAlert className="h-4 w-4" strokeWidth={2} />}>
+            {error}
+          </Notice>
+        </PlannerDialogBody>
+      )}
+      <PlannerDialogFooter className="pt-5">
+        <Button variant="text" size="lg" disabled={pending} onClick={later}>나중에</Button>
+        <Button variant="outlineDanger" size="lg" disabled={pending} onClick={clearGuest}>삭제</Button>
+        <Button
+          size="lg"
+          // 가져오는 중에도 disabled 로 만들지 않는다 — 누른 버튼에 포커스가 남아 실패 안내 뒤 바로 다시 누를 수 있다
+          aria-disabled={pending || undefined}
+          aria-busy={pending || undefined}
+          aria-describedby={error ? 'guest-import-error' : undefined}
+          onClick={importPlan}
+          className="aria-disabled:cursor-wait aria-disabled:bg-track aria-disabled:text-ink-2 aria-disabled:hover:brightness-100"
+        >
+          {pending ? '가져오는 중...' : '가져오기'}
+        </Button>
+      </PlannerDialogFooter>
+    </PlannerDialog>
   );
 }

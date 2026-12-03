@@ -1,0 +1,23 @@
+/* Landing 히어로의 블록이 자라나는 애니메이션 (디자인 Landing `yu-rise`).
+   움직임 줄이기 설정에서는 멈추고 다 자란 모습으로 보인다(globals.css 의 전역 규칙과 같은 뜻을 여기서도 명시). */
+@keyframes rise {
+  from {
+    transform: scaleY(0.2);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+/* 열별 지연(0·70·…·490ms)은 PlanBlocks.tsx 가 인라인 style 의 animation-delay 로 준다 (이 축약의 지연 0 보다 우선) */
+.rise {
+  transform-origin: bottom;
+  animation: rise 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rise {
+    animation: none;
+    transform: none;
+  }
+}
