@@ -278,7 +278,8 @@ export default function AdminRequirementsPage() {
       departmentName: form.departmentName,
       year: form.year,
       totalCredits: Number(form.totalCredits) || 0,
-      generalCredits: form.noGeneral ? null : (Number(form.generalCredits) || null),
+      // 0 은 '교양 0학점'이다 — '교양 없음'(null)과 다르므로 그대로 보낸다
+      generalCredits: form.noGeneral ? null : numOrNull(form.generalCredits),
       single: {
         majorRequiredMin: numOrNull(form.single.majorRequiredMin),
         majorCredits: numOrNull(form.single.majorCredits),

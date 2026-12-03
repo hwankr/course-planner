@@ -541,6 +541,28 @@ export default function PlannerPage() {
     }
   }, [activePlan, focusedSemester, setFocusedSemester]);
 
+  // 모바일 학기 화면은 한 학기만 그린다. 넓은 화면에서 다른 학기의 비우기·삭제 확인을 연 채 화면을 돌려 좁아지면
+  // 확인이 다루는 학기를 보여 준다 — 닫은 뒤(취소 · 확정 · 저장 실패) 그 학기의 조작으로 포커스가 돌아갈 수 있게.
+  // 모바일에서 연 확인은 늘 보고 있는 학기의 것이라 바뀌는 것이 없고, 전체 학기 목록은 모든 학기를 그리므로 그대로 둔다.
+  // (위의 시트 닫기처럼, 레이아웃 전환 렌더가 먼저 일어나도 놓치지 않도록 확인이 열려 있는 동안 변화 이벤트를 구독한다)
+  useEffect(() => {
+    if (!semesterConfirm || mobileShowAll) return;
+    const { slot } = semesterConfirm;
+    const mediaQuery = window.matchMedia(DESKTOP_QUERY);
+    const handleChange = (event: MediaQueryListEvent) => {
+      if (event.matches) return;
+      const plan = usePlanStore.getState();
+      if (!plan.activePlan?.semesters.some((s) => sameSlot(s, slot))) return;
+      const shown = plan.focusedSemester ?? mobileView ?? pickDefaultSlot(plan.activePlan.semesters);
+      if (sameSlot(shown, slot)) return;
+      setMobileView(slot);
+      // 선택해 둔 학기가 따로 있으면 그것이 보는 학기를 정하므로 함께 옮긴다
+      if (plan.focusedSemester) plan.setFocusedSemester(slot);
+    };
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, [semesterConfirm, mobileShowAll, mobileView]);
+
   // Compute all course IDs currently in the plan
   const planCourseIds = useMemo(() => {
     if (!activePlan) return [];

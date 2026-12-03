@@ -21,6 +21,7 @@ import { useGuestProfileStore } from '@/stores/guestProfileStore';
 import { useGuestPlanStore } from '@/stores/guestPlanStore';
 import { useGuestCourseStore } from '@/stores/guestCourseStore';
 import { useGuestGraduationStore } from '@/stores/guestGraduationStore';
+import { syncGuestRequirementToProfile } from '@/hooks/useGraduationRequirements';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowRight, CircleAlert, Lock } from 'lucide-react';
@@ -101,12 +102,31 @@ function isSameMajor(a: ProfileForm, b: ProfileForm) {
 
 type SaveSection = 'basic' | 'major';
 
+/** 저장 영역별 입력 칸 — 한 영역만 저장할 때 다른 영역에 입력해 둔 값을 지키는 데 쓴다 */
+const SECTION_FIELDS: Record<SaveSection, readonly (keyof ProfileForm)[]> = {
+  basic: ['name', 'enrollmentYear', 'department', 'curriculumYear'],
+  major: ['majorType', 'secondaryDepartment'],
+};
+
+/** 그 영역 칸만 뽑는다. only 를 주면 그 조건에 맞는 칸만 */
+function pickSection(form: ProfileForm, section: SaveSection, only?: (field: keyof ProfileForm) => boolean) {
+  const fields = SECTION_FIELDS[section].filter((field) => !only || only(field));
+  return Object.fromEntries(fields.map((field) => [field, form[field]])) as Partial<ProfileForm>;
+}
+
 /**
  * 회원 저장은 끝에 세션을 새로 고친다(updateSession). 새로 고치는 동안 세션 상태가 'loading' 이 되어
  * OnboardingGuard 가 '불러오는 중'을 그리므로 이 화면이 내려갔다가 다시 마운트된다.
  * 저장 결과 문구와 포커스 자리를 다시 마운트된 화면에 넘겨, 저장 뒤 포커스가 body 로 떨어지지 않게 한다.
+ * 저장하지 않은 영역에 입력해 둔 값(unsaved · draft)도 함께 넘긴다 — 전공만 저장했을 때 고치던 이름이 사라지지 않게.
  */
-let pendingSaveFeedback: { section: SaveSection; focusId: string | null; at: number } | null = null;
+let pendingSaveFeedback: {
+  section: SaveSection;
+  focusId: string | null;
+  at: number;
+  unsaved: SaveSection | null;
+  draft: Partial<ProfileForm>;
+} | null = null;
 
 function takeSaveFeedback() {
   const feedback = pendingSaveFeedback;
@@ -163,24 +183,42 @@ export default function ProfilePage() {
   const saveSectionRef = useRef<SaveSection | null>(null);
   const mountedRef = useRef(false);
   const [restoreFocusId, setRestoreFocusId] = useState<string | null>(null);
+  // 한 영역만 저장할 때 나머지 영역의 입력을 지킨다:
+  // unsavedSectionRef 는 마지막 저장이 보내지 않은 영역, formDataRef 는 지금 입력값, syncedSavedRef 는 폼에 마지막으로 반영한 저장값,
+  // restoredDraftRef 는 다시 마운트되기 전 화면이 넘겨준 입력값이다.
+  const unsavedSectionRef = useRef<SaveSection | null>(null);
+  const formDataRef = useRef(formData);
+  const syncedSavedRef = useRef<ProfileForm | null>(null);
+  const restoredDraftRef = useRef<Partial<ProfileForm> | null>(null);
 
-  const markSaveSection = (section: SaveSection) => {
+  useEffect(() => {
+    formDataRef.current = formData;
+  }, [formData]);
+
+  /** 저장을 시작한다. unsaved 는 이번 저장이 보내지 않는 영역(없으면 null) */
+  const markSaveSection = (section: SaveSection, unsaved: SaveSection | null) => {
     saveSectionRef.current = section;
+    unsavedSectionRef.current = unsaved;
     setSaveSection(section);
   };
 
-  // 세션 갱신으로 다시 마운트됐으면 직전 저장 결과('저장되었습니다')와 포커스 자리를 이어받는다
+  // 세션 갱신으로 다시 마운트됐으면 직전 저장 결과('저장되었습니다')와 포커스 자리, 저장하지 않은 영역의 입력을 이어받는다
   useEffect(() => {
     mountedRef.current = true;
     const feedback = takeSaveFeedback();
     if (feedback) {
       saveSectionRef.current = feedback.section;
+      unsavedSectionRef.current = feedback.unsaved;
+      restoredDraftRef.current = feedback.draft;
       setSaveSection(feedback.section);
       setJustSaved(true);
       setRestoreFocusId(feedback.focusId);
     }
     return () => {
       mountedRef.current = false;
+      // 세션 갱신으로 내려가는 중이면 그사이 입력까지 담아 넘긴다
+      const unsaved = unsavedSectionRef.current;
+      if (pendingSaveFeedback && unsaved) pendingSaveFeedback.draft = pickSection(formDataRef.current, unsaved);
     };
   }, []);
 
@@ -273,11 +311,23 @@ export default function ProfilePage() {
     return null;
   }, [isGuest, userProfile, guestProfile.name, guestProfile.enrollmentYear, guestProfile.departmentId, guestProfile.majorType, guestProfile.secondaryDepartmentId, guestProfile.curriculumYear]);
 
-  // Pre-populate form when the saved profile loads or changes
+  // Pre-populate form when the saved profile loads or changes.
+  // 저장값이 바뀌어도, 마지막 저장이 보내지 않은 영역에서 사용자가 고쳐 둔 칸은 그대로 둔다
+  // (전공 설정만 저장했는데 고치던 이름이 이전 값으로 돌아가지 않게).
   useEffect(() => {
-    if (savedForm) {
-      setFormData(savedForm);
-    }
+    if (!savedForm) return;
+    const previous = syncedSavedRef.current;
+    if (previous === savedForm) return;
+    syncedSavedRef.current = savedForm;
+    const unsaved = unsavedSectionRef.current;
+    const restored = restoredDraftRef.current;
+    restoredDraftRef.current = null;
+    setFormData((form) => {
+      // 처음 채울 때: 저장값 (+ 다시 마운트되기 전 화면이 넘겨준 입력)
+      if (!previous) return { ...savedForm, ...restored };
+      if (!unsaved) return savedForm;
+      return { ...savedForm, ...pickSection(form, unsaved, (field) => form[field] !== previous[field]) };
+    });
   }, [savedForm]);
 
   // Update mutation
@@ -302,7 +352,14 @@ export default function ProfilePage() {
       const focusId = active instanceof HTMLElement && active.closest('main')
         ? active.id || SAVE_BUTTON_ID[section]
         : null;
-      pendingSaveFeedback = { section, focusId, at: Date.now() };
+      const unsaved = unsavedSectionRef.current;
+      pendingSaveFeedback = {
+        section,
+        focusId,
+        at: Date.now(),
+        unsaved,
+        draft: unsaved ? pickSection(formDataRef.current, unsaved) : {},
+      };
       // Refresh NextAuth session to update JWT with new department/curriculumYear
       await updateSession();
       // 다시 마운트되지 않았으면(세션 갱신을 건너뜀) 이 화면에서 바로 알린다
@@ -346,7 +403,8 @@ export default function ProfilePage() {
     e.preventDefault();
     if (isFormDisabled || isSaving) return;
     if (!validateRequired()) return;
-    markSaveSection('basic');
+    // 회원 기본 정보 저장은 전공 설정까지 함께 보낸다. 비회원은 기본 정보만 저장하므로 고치던 전공 설정은 남겨 둔다
+    markSaveSection('basic', isGuest ? 'major' : null);
     if (isGuest) {
       // 비회원 기본 정보 저장은 전공 설정을 포함하지 않는다
       guestProfile.setProfile({
@@ -378,15 +436,27 @@ export default function ProfilePage() {
     if (isFormDisabled || isSaving) return;
     if (!validateRequired()) return;
     if (updateMutation.isError) updateMutation.reset();
-    markSaveSection('major');
+    // 기본 정보는 보내지 않는다 — 고치던 이름 · 학과 등은 남겨 둔다
+    markSaveSection('major', 'basic');
     majorSaveFocusRef.current = document.activeElement === majorSaveButtonRef.current;
     if (isGuest) {
+      const secondaryDepartmentId = formData.majorType !== 'single' && formData.secondaryDepartment ? formData.secondaryDepartment : undefined;
+      const previous = {
+        departmentId: guestProfile.departmentId,
+        secondaryDepartmentId: guestProfile.secondaryDepartmentId,
+      };
       guestProfile.setProfile({
         majorType: formData.majorType,
-        secondaryDepartmentId: formData.majorType !== 'single' && formData.secondaryDepartment ? formData.secondaryDepartment : undefined,
-        secondaryDepartmentName: formData.majorType !== 'single' && formData.secondaryDepartment
-          ? departments.find((d) => d._id === formData.secondaryDepartment)?.name || undefined
+        secondaryDepartmentId,
+        secondaryDepartmentName: secondaryDepartmentId
+          ? departments.find((d) => d._id === secondaryDepartmentId)?.name || undefined
           : undefined,
+      });
+      // 저장해 둔 졸업 요건의 전공 유형 · 두 번째 전공 기준도 맞춘다 (회원은 서버가 한다)
+      void syncGuestRequirementToProfile(previous, {
+        majorType: formData.majorType,
+        departmentId: guestProfile.departmentId,
+        secondaryDepartmentId: secondaryDepartmentId ?? null,
       });
       setJustSaved(true);
       return;

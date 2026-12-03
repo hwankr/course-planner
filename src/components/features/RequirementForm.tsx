@@ -34,12 +34,42 @@ interface RequirementFormData {
   priorCutoffTerm?: 'spring' | 'fall' | null;
 }
 
+/** 학과 기준표의 한 칸 — 기준표에 값이 없는 칸('-')은 null 로 온다 */
+type TableValue = number | null | undefined;
+
+/** 학과 기준표에서 불러온 값 (주전공 응답 + 두 번째 학과 응답) */
+export type DeptRequirementValues = {
+  majorType?: MajorType;
+} & Partial<Record<
+  | 'totalCredits'
+  | 'generalCredits'
+  | 'primaryMajorCredits'
+  | 'primaryMajorRequiredMin'
+  | 'secondaryMajorCredits'
+  | 'secondaryMajorRequiredMin'
+  | 'minorCredits'
+  | 'minorRequiredMin'
+  | 'minorPrimaryMajorMin',
+  TableValue
+>>;
+
+// 온보딩의 자동 채움과 같은 규칙으로 채운다.
+/** 핵심 최소 칸: 기준표에 값이 없으면(null) 0, 숫자면 그 값 */
+function fillCoreMin(value: TableValue, set: (value: string) => void) {
+  if (value === null) set('0');
+  else if (typeof value === 'number' && Number.isFinite(value)) set(value.toString());
+}
+/** 그 밖의 칸: 숫자일 때만 채우고, null · 없음이면 입력해 둔 값을 그대로 둔다 */
+function fillOrKeep(value: TableValue, set: (value: string) => void) {
+  if (typeof value === 'number' && Number.isFinite(value)) set(value.toString());
+}
+
 interface RequirementFormProps {
   initialData?: RequirementFormData;
   onSubmit: (data: RequirementFormData) => void;
   onCancel: () => void;
   isLoading?: boolean;
-  onLoadFromDeptReq?: (majorType?: MajorType) => Promise<Partial<RequirementFormData> | null>;
+  onLoadFromDeptReq?: (majorType?: MajorType) => Promise<DeptRequirementValues | null>;
   userMajorType?: MajorType;
   requirementYear?: number;
   onYearChange?: (year: number) => void;
@@ -273,15 +303,16 @@ export function RequirementForm({ initialData, onSubmit, onCancel, isLoading, on
       const data = await onLoadFromDeptReq(majorType);
       if (data) {
         if (data.majorType) setMajorType(data.majorType);
-        if (data.totalCredits !== undefined) setTotalCredits(data.totalCredits.toString());
-        if (data.primaryMajorCredits !== undefined) setPrimaryMajorCredits(data.primaryMajorCredits.toString());
-        if (data.primaryMajorRequiredMin !== undefined) setPrimaryMajorRequiredMin(data.primaryMajorRequiredMin.toString());
-        if (data.generalCredits !== undefined) setGeneralCredits(data.generalCredits.toString());
-        if (data.secondaryMajorCredits !== undefined) setSecondaryMajorCredits(data.secondaryMajorCredits.toString());
-        if (data.secondaryMajorRequiredMin !== undefined) setSecondaryMajorRequiredMin(data.secondaryMajorRequiredMin.toString());
-        if (data.minorCredits !== undefined) setMinorCredits(data.minorCredits.toString());
-        if (data.minorRequiredMin !== undefined) setMinorRequiredMin(data.minorRequiredMin.toString());
-        if (data.minorPrimaryMajorMin !== undefined) setMinorPrimaryMajorMin(data.minorPrimaryMajorMin.toString());
+        // 기준표에 값이 없는 칸(null)에서 멈추지 않고 끝까지 채운다
+        fillOrKeep(data.totalCredits, setTotalCredits);
+        fillOrKeep(data.primaryMajorCredits, setPrimaryMajorCredits);
+        fillCoreMin(data.primaryMajorRequiredMin, setPrimaryMajorRequiredMin);
+        fillOrKeep(data.generalCredits, setGeneralCredits);
+        fillOrKeep(data.secondaryMajorCredits, setSecondaryMajorCredits);
+        fillCoreMin(data.secondaryMajorRequiredMin, setSecondaryMajorRequiredMin);
+        fillOrKeep(data.minorCredits, setMinorCredits);
+        fillCoreMin(data.minorRequiredMin, setMinorRequiredMin);
+        fillOrKeep(data.minorPrimaryMajorMin, setMinorPrimaryMajorMin);
         setLoadMessage('학과 기준표에서 불러왔습니다. 수정할 수 있습니다.');
       }
     } catch {

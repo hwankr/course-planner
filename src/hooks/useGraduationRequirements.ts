@@ -1,7 +1,9 @@
 'use client';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import type { ApiResponse, GraduationProgress, GraduationRequirementInput } from '@/types';
+import type { ApiResponse, GraduationProgress, GraduationRequirementInput, MajorType } from '@/types';
+import { DEFAULT_REQUIREMENT_YEAR } from '@/lib/constants';
+import { buildProfileSyncUpdates, type RequirementTableValues } from '@/lib/requirementProfileSync';
 import { useGuestStore } from '@/stores/guestStore';
 import { useGuestGraduationStore, calculateGuestProgress } from '@/stores/guestGraduationStore';
 import { useGuestPlanStore } from '@/stores/guestPlanStore';
@@ -103,6 +105,70 @@ async function createDefaultGraduationRequirement(): Promise<GraduationRequireme
   }
 
   return result.data;
+}
+
+/** 학과 기준표의 자동 채움 값 (학과 · 전공 유형 · 트랙 · 연도). 없으면 null */
+async function fetchRequirementDefaults(
+  departmentId: string,
+  majorType: MajorType,
+  track: 'primary' | 'secondary',
+  year: number
+): Promise<RequirementTableValues | null> {
+  const params = new URLSearchParams({ departmentId, majorType, track, year: String(year) });
+  const response = await fetch(`/api/department-requirements?${params}`);
+  if (!response.ok) return null;
+  const result: ApiResponse<RequirementTableValues> = await response.json();
+  return result.success ? result.data ?? null : null;
+}
+
+// ============================================
+// Guest profile sync
+// ============================================
+
+/** 가장 마지막에 시작한 반영만 적용한다 (연달아 저장했을 때 먼저 보낸 요청의 늦은 응답이 덮어쓰지 않게) */
+let guestProfileSyncRun = 0;
+
+/**
+ * 비회원이 프로필의 전공 설정을 바꾸면 브라우저에 저장된 졸업 요건에도 반영한다.
+ * 회원은 서버(graduationRequirementService.syncProfile)가 같은 규칙(buildProfileSyncUpdates)으로 한다.
+ * 전공 유형은 바로 맞추고, 학점 기준은 학과 기준표를 불러온 뒤 채운다. 기준표를 못 불러오면 유형만 맞춘 채로 둔다.
+ */
+export async function syncGuestRequirementToProfile(
+  previous: { departmentId: string | null; secondaryDepartmentId: string | null },
+  profile: { majorType: MajorType; departmentId: string | null; secondaryDepartmentId: string | null }
+): Promise<void> {
+  const run = ++guestProfileSyncRun;
+  const store = useGuestGraduationStore.getState();
+  const current = store.requirement;
+  if (!current) return;
+  const { majorType } = profile;
+  if (current.majorType !== majorType) store.setRequirement({ ...current, majorType });
+  if (!profile.departmentId) return;
+
+  const year = current.requirementYear ?? DEFAULT_REQUIREMENT_YEAR;
+  try {
+    const [defaults, oldDefaults, secondary] = await Promise.all([
+      fetchRequirementDefaults(profile.departmentId, majorType, 'primary', year),
+      fetchRequirementDefaults(previous.departmentId ?? profile.departmentId, current.majorType || 'single', 'primary', year),
+      majorType !== 'single' && profile.secondaryDepartmentId
+        ? fetchRequirementDefaults(profile.secondaryDepartmentId, majorType, 'secondary', year)
+        : null,
+    ]);
+    if (run !== guestProfileSyncRun) return;
+    const updates = buildProfileSyncUpdates({
+      current,
+      majorType,
+      changedSecondary: (previous.secondaryDepartmentId ?? null) !== (profile.secondaryDepartmentId ?? null),
+      defaults,
+      oldDefaults,
+      secondary,
+    });
+    // 불러오는 사이 요건을 고쳤을 수 있으니 지금 저장된 값 위에 얹는다 (초기화했으면 만들지 않는다)
+    const latest = useGuestGraduationStore.getState().requirement;
+    if (latest) store.setRequirement({ ...latest, ...updates });
+  } catch {
+    // 전공 유형은 이미 맞췄다. 학점 기준은 요건 수정의 '학과 기준표에서 불러오기'로 채울 수 있다
+  }
 }
 
 // ============================================

@@ -14,6 +14,7 @@ import { DEFAULT_CURRICULUM_YEAR, DEFAULT_REQUIREMENT_YEAR } from '@/lib/constan
 import { resolveMajorTrack } from '@/lib/graduationDelta';
 import { departmentRequirementService } from './departmentRequirement.service';
 import { effectivePriorTotal, isSemesterCoveredByPrior } from '@/lib/priorCredits';
+import { buildProfileSyncUpdates } from '@/lib/requirementProfileSync';
 
 /**
  * 사용자의 졸업요건 조회 (단일 문서)
@@ -402,19 +403,9 @@ async function syncProfile(
       ? departmentRequirementService.getAutoFill({ departmentId: profile.secondaryDepartment.toString(), majorType, track: 'secondary', year })
       : null,
   ]);
-  const updates: Record<string, unknown> = { majorType };
-  if (defaults && 'primaryMajorCredits' in defaults) {
-    for (const key of ['primaryMajorCredits', 'primaryMajorRequiredMin'] as const) {
-      const oldValue = oldDefaults && 'primaryMajorCredits' in oldDefaults ? oldDefaults[key] : undefined;
-      if (current[key] === oldValue && defaults[key] != null) updates[key] = defaults[key];
-    }
-  }
   const changedSecondary = previous.secondaryDepartment?.toString() !== profile.secondaryDepartment?.toString();
-  if (secondary) {
-    for (const [key, value] of Object.entries(secondary)) {
-      if (value != null && (current.majorType !== majorType || changedSecondary || (current as unknown as Record<string, unknown>)[key] == null)) updates[key] = value;
-    }
-  }
+  // 반영 규칙은 비회원(브라우저 저장)과 함께 쓴다 — src/lib/requirementProfileSync.ts
+  const updates = buildProfileSyncUpdates({ current, majorType, changedSecondary, defaults, oldDefaults, secondary });
   await GraduationRequirement.updateOne({ user: userId }, { $set: updates }, { runValidators: true });
 }
 
