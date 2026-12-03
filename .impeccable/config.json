@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "border-accent-on-rounded",
+        "value": "*",
+        "files": [
+          "src/app/(dashboard)/statistics/_components/SemesterAverageChart.tsx"
+        ],
+        "createdAt": "2026-12-02T17:10:03.429Z",
+        "reason": "Claude checked the design artifact the user asked to implement: Statistics.dc.html specifies this chart bar as border 1px #8A95AA + border-bottom 2px #111B2E with border-radius 6px 6px 0 0; the thick edge is the square bottom baseline of a bar, not a rounded card"
+      }
+    ]
+  }
+}
