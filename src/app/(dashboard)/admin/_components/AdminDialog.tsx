@@ -195,7 +195,9 @@ export function AdminDialog({
     field.focus({ preventScroll: true });
     if (!body) return;
     body.scrollTop = kept;
-    revealInScrollBody(field, body);
+    // Select 는 숨긴 select 대신 보이는 버튼이 포커스를 받는다 — 실제로 포커스를 받은 요소를 보이게 한다
+    const active = document.activeElement;
+    revealInScrollBody(active instanceof HTMLElement && body.contains(active) ? active : field, body);
   }, [focusRequest]);
 
   const submit = (nextIntent: string) => {

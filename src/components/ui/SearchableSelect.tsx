@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect, useId } from 'react';
+import { Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { FIELD_BOX, FIELD_ERROR, FIELD_LABEL, FIELD_SIZE, type FieldSize } from './fieldStyles';
 
@@ -209,13 +210,19 @@ export function SearchableSelect({
         aria-selected={option.value === value}
         onClick={() => handleOptionClick(option.value)}
         onMouseEnter={() => setActiveIndex(index)}
+        // Select 목록 항목과 같은 모양: 고른 항목은 Accent 글자 + 체크
         className={cn(
-          'w-full min-h-[44px] rounded-[8px] px-3 text-left text-[15px] hover:bg-fill',
+          'flex w-full min-h-[44px] items-center justify-between gap-3 rounded-[8px] px-3 text-left text-[15px] hover:bg-fill',
           index === activeIndex && 'bg-fill',
           option.value === value ? 'font-semibold text-accent' : 'font-medium text-ink'
         )}
       >
-        {option.label}
+        <span className="min-w-0">{option.label}</span>
+        <Check
+          aria-hidden="true"
+          strokeWidth={2.25}
+          className={cn('h-4 w-4 shrink-0', option.value === value ? 'opacity-100' : 'opacity-0')}
+        />
       </button>
     );
   };
@@ -288,7 +295,7 @@ export function SearchableSelect({
           role="listbox"
           aria-label={label ?? ariaLabel}
           aria-labelledby={label || ariaLabel ? undefined : ariaLabelledBy}
-          className="absolute z-50 mt-1.5 max-h-60 w-full overflow-y-auto rounded-[12px] border border-line bg-surface p-1 shadow-float"
+          className="animate-dropdown-in absolute z-50 mt-1.5 max-h-60 w-full overflow-y-auto overscroll-contain rounded-[12px] border border-line bg-surface p-1 shadow-float"
         >
           {filteredOptions.length === 0 ? (
             <div role="presentation" className="px-4 py-3 text-[13px] leading-[18px] text-ink-2 text-center">

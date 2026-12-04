@@ -8,13 +8,13 @@ import { useCourses, useCreateCourse } from '@/hooks/useCourses';
 import { useDepartments } from '@/hooks/useOnboarding';
 import Link from 'next/link';
 import { Input } from '@/components/ui/Input';
-import { CategoryDot, CATEGORY_CODES, CATEGORY_NAMES, resolveCategory } from '@/components/ui';
+import { CategoryDot, CATEGORY_CODES, CATEGORY_NAMES, Select, resolveCategory } from '@/components/ui';
 import { CustomCourseForm } from './CustomCourseForm';
 import { focusTarget } from './PlannerDialog';
 import { useGuestStore } from '@/stores/guestStore';
 import { useGuestProfileStore } from '@/stores/guestProfileStore';
 import { useToastStore } from '@/stores/toastStore';
-import { Check, ChevronDown, Info, PenLine, Plus } from 'lucide-react';
+import { Check, Info, PenLine, Plus } from 'lucide-react';
 import type { Semester, ICourse, RequirementCategory } from '@/types';
 import { DEFAULT_CURRICULUM_YEAR } from '@/lib/constants';
 import { cn } from '@/lib/utils';
@@ -53,7 +53,7 @@ function termLabel(term: string) {
 
 /**
  * 필터 드롭다운 (Main 과목 리스트): 32px · 1px Line strong 테두리 · 둥글기 8 · 13/600 + chevron 14.
- * 네이티브 select 라 키보드·보조기기 동작은 브라우저 그대로다. 모바일(<768)은 터치 대상 44px.
+ * 공용 Select(직접 그린 목록)를 이 크기로 줄여 쓴다 — 너비는 고른 글자만큼. 모바일(<768)은 터치 대상 44px.
  */
 function FilterSelect<T extends string>({
   label,
@@ -67,21 +67,20 @@ function FilterSelect<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <label className="relative inline-flex min-w-0 items-center text-ink">
-      <span className="sr-only">{label}</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value as T)}
-        className="h-8 max-w-full cursor-pointer appearance-none truncate rounded-[8px] border border-line-strong bg-surface py-0 pr-[22px] pl-2 text-[13px] font-semibold text-ink [field-sizing:content] hover:border-control focus-visible:border-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent max-md:h-11"
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-      <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-1 h-3.5 w-3.5" strokeWidth={2} />
-    </label>
+    <Select
+      aria-label={label}
+      fieldSize="sm"
+      value={value}
+      onChange={(e) => onChange(e.target.value as T)}
+      wrapperClassName="inline-flex max-w-full"
+      className="h-8 w-auto gap-1 rounded-[8px] border-line-strong pr-1 pl-2 text-[13px] font-semibold hover:border-control [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:text-ink"
+    >
+      {options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </Select>
   );
 }
 
