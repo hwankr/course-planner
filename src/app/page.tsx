@@ -62,27 +62,31 @@ const NAV_LINK =
 const NAV_BUTTON =
   'on-navy inline-flex h-10 items-center rounded-[10px] bg-surface px-4 text-[14px] font-bold text-navy no-underline hover:brightness-[.92] max-md:h-11';
 
-/** 남색 면 위 큰 행동: 흰 '바로 시작하기'(56 · 17/700 · 둥글기 12) + 글자 '비회원으로 체험하기 →' + 안내 */
+/**
+ * 남색 면 위 큰 행동: 흰 '로그인하고 시작하기'(56 · 17/700 · 둥글기 12) + 글자 '비회원으로 체험하기 →'.
+ * 안내(note)는 비회원 체험에 대한 말이라 그 글자 바로 아래에 붙인다.
+ * 글자 버튼을 흰 버튼과 같은 높이(56)로 두어 두 글자 줄의 가운데를 맞추고, 안내는 위로 당겨 글자에 붙인다.
+ */
 function StartActions({ onGuest, note, className }: { onGuest: () => void; note: string; className?: string }) {
   return (
-    <div className={cn('flex flex-col items-start gap-3.5', className)}>
-      <div className="flex flex-wrap items-center gap-x-7 gap-y-4">
-        <Link
-          href="/login"
-          className="on-navy inline-flex h-14 items-center justify-center rounded-[12px] bg-surface px-7 text-[17px] font-bold text-navy no-underline hover:brightness-[.92]"
-        >
-          바로 시작하기
-        </Link>
+    <div className={cn('flex flex-wrap items-start gap-x-7 gap-y-2.5', className)}>
+      <Link
+        href="/login"
+        className="on-navy inline-flex h-14 items-center justify-center rounded-[12px] bg-surface px-7 text-[17px] font-bold text-navy no-underline hover:brightness-[.92]"
+      >
+        로그인하고 시작하기
+      </Link>
+      <div className="flex flex-col items-start">
         <button
           type="button"
           onClick={onGuest}
-          className="on-navy inline-flex min-h-11 cursor-pointer items-center gap-1.5 text-[16px] font-semibold text-white"
+          className="on-navy inline-flex h-14 cursor-pointer items-center gap-1.5 text-[16px] font-semibold text-white"
         >
           비회원으로 체험하기
           <ArrowRight aria-hidden="true" className="h-4 w-4" strokeWidth={2} />
         </button>
+        <span className="-mt-2.5 text-[13px] leading-[18px] text-on-navy-2">{note}</span>
       </div>
-      <span className="text-[13px] leading-[18px] text-on-navy-2">{note}</span>
     </div>
   );
 }
