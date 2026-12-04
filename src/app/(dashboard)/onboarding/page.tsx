@@ -71,7 +71,8 @@ interface CreditField {
   value: number;
   set: (value: number) => void;
   min?: number;
-  helperText?: string;
+  /** 라벨 옆 짧은 설명 — 상자 아래에 두지 않아 옆 묶음과 줄이 맞는다 */
+  hint?: string;
 }
 const creditFieldId = (key: string) => `onboarding-${key}`;
 
@@ -210,10 +211,9 @@ export default function OnboardingPage() {
         { key: 'primaryMajorCredits', label: '전공학점', value: primaryMajorCredits, set: setPrimaryMajorCredits },
         {
           key: 'primaryMajorRequiredMin',
-          label: '전공핵심 (최소)',
+          label: '전공핵심 최소 이수학점',
           value: primaryMajorRequiredMin,
           set: setPrimaryMajorRequiredMin,
-          helperText: '전공핵심 최소 이수학점',
         },
       ],
     },
@@ -225,7 +225,7 @@ export default function OnboardingPage() {
           label: '기이수 졸업학점',
           value: earnedTotalCredits,
           set: setEarnedTotalCredits,
-          helperText: '이미 이수한 총 학점 (전공+교양+기타 포함)',
+          hint: '전공+교양+기타',
         },
         { key: 'earnedGeneralCredits', label: '기이수 교양학점', value: earnedGeneralCredits, set: setEarnedGeneralCredits },
         { key: 'earnedPrimaryMajorCredits', label: '기이수 전공학점', value: earnedPrimaryMajorCredits, set: setEarnedPrimaryMajorCredits },
@@ -243,7 +243,7 @@ export default function OnboardingPage() {
             title: '복수전공 기준',
             fields: [
               { key: 'secondaryMajorCredits', label: '복수전공 전공학점', value: secondaryMajorCredits, set: setSecondaryMajorCredits },
-              { key: 'secondaryMajorRequiredMin', label: '복수전공 전공핵심 (최소)', value: secondaryMajorRequiredMin, set: setSecondaryMajorRequiredMin },
+              { key: 'secondaryMajorRequiredMin', label: '복수전공 전공핵심 최소 이수학점', value: secondaryMajorRequiredMin, set: setSecondaryMajorRequiredMin },
             ],
           },
           {
@@ -266,7 +266,7 @@ export default function OnboardingPage() {
             title: '부전공 기준',
             fields: [
               { key: 'minorCredits', label: '부전공 전공학점', value: minorCredits, set: setMinorCredits },
-              { key: 'minorRequiredMin', label: '부전공 전공핵심 (최소)', value: minorRequiredMin, set: setMinorRequiredMin },
+              { key: 'minorRequiredMin', label: '부전공 전공핵심 최소 이수학점', value: minorRequiredMin, set: setMinorRequiredMin },
               { key: 'minorPrimaryMajorMin', label: '부전공시 주전공 최소학점', value: minorPrimaryMajorMin, set: setMinorPrimaryMajorMin },
             ],
           },
@@ -410,10 +410,8 @@ export default function OnboardingPage() {
   };
 
   // ── 1단계 ──────────────────────────────────────────────────────────
-  const profileFieldA11y = (field: ProfileField, helpId?: string) =>
-    shownProfileFields.includes(field)
-      ? { 'aria-invalid': true as const, 'aria-describedby': helpId ? `${helpId} ${profileErrorId(field)}` : profileErrorId(field) }
-      : {};
+  const profileFieldA11y = (field: ProfileField) =>
+    shownProfileFields.includes(field) ? { 'aria-invalid': true as const, 'aria-describedby': profileErrorId(field) } : {};
 
   const profileAlert = (field: ProfileField) =>
     shownProfileFields.includes(field) ? <FormAlert id={profileErrorId(field)}>{profileErrors[field]}</FormAlert> : null;
@@ -452,7 +450,7 @@ export default function OnboardingPage() {
     setServerError('');
   };
 
-  const creditInput = ({ key, label, value, set, min = 0, helperText }: CreditField) => {
+  const creditInput = ({ key, label, value, set, min = 0, hint }: CreditField) => {
     const id = creditFieldId(key);
     return (
       <Input
@@ -460,7 +458,7 @@ export default function OnboardingPage() {
         label={label}
         type="number"
         id={id}
-        helperText={helperText}
+        labelHint={hint}
         error={shownCreditIds.includes(id) ? creditErrors.all[id] : undefined}
         required
         step={1}
@@ -585,12 +583,7 @@ export default function OnboardingPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-[880px] flex-col gap-3 md:gap-5">
-      <header className="flex flex-col gap-1">
-        <h1 className="m-0 text-[24px] leading-8 font-bold tracking-[-0.02em] text-ink">초기 설정</h1>
-        <p className="m-0 text-[14px] leading-5 text-ink-2">
-          수강 계획을 시작하기 위한 기본 정보를 입력해주세요. 몇 가지 정보만 입력하면 바로 시작할 수 있어요.
-        </p>
-      </header>
+      <h1 className="m-0 text-[24px] leading-8 font-bold tracking-[-0.02em] text-ink">초기 설정</h1>
 
       {/* 단계 표시 — 상태는 채움: 끝난 단계 Navy 채움 · 지금 단계 Accent 채움 · 남은 단계 테두리 */}
       <ol aria-label="초기 설정 진행 단계" className="m-0 grid list-none grid-cols-2 gap-2 p-0">
@@ -655,11 +648,10 @@ export default function OnboardingPage() {
                   value={enrollmentYear}
                   onChange={(e) => setEnrollmentYear(e.target.value)}
                   placeholder="예: 2024"
-                  helperText="입학한 연도를 입력하세요."
                   min={2000}
                   max={new Date().getFullYear() + 1}
                   className={shownProfileFields.includes('enrollmentYear') ? FIELD_ERROR : undefined}
-                  {...profileFieldA11y('enrollmentYear', `${FIELD_IDS.enrollmentYear}-desc`)}
+                  {...profileFieldA11y('enrollmentYear')}
                 />
                 {profileAlert('enrollmentYear')}
               </div>

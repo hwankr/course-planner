@@ -17,6 +17,8 @@ export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> 
   error?: string;
   /** 보이는 라벨 (13/18 600 Ink). 생략하면 호출처가 라벨을 직접 제공한다. */
   label?: string;
+  /** 라벨 옆 짧은 설명 (12/18 Ink2) — 상자 아래 줄을 쓰지 않아 옆 열과 줄이 맞는다. 라벨이 있을 때만 보인다. */
+  labelHint?: string;
   /** 도움말 (12/16 Ink2) */
   helperText?: string;
   /**
@@ -38,6 +40,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
       type,
       error,
       label,
+      labelHint,
       helperText,
       variant = 'box',
       fieldSize = 'md',
@@ -49,6 +52,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
     const generatedId = useId();
     const inputId = id ?? generatedId;
     const describedById = error || helperText ? `${inputId}-desc` : undefined;
+    const hintId = label && labelHint ? `${inputId}-hint` : undefined;
     const isSearch = variant === 'search';
 
     const input = (
@@ -56,7 +60,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
         id={inputId}
         type={type ?? (isSearch ? 'search' : undefined)}
         aria-invalid={error ? true : undefined}
-        aria-describedby={describedById}
+        aria-describedby={[hintId, describedById].filter(Boolean).join(' ') || undefined}
         className={cn(
           'flex',
           FIELD_BOX,
@@ -72,11 +76,21 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
 
     return (
       <div className={cn('w-full', wrapperClassName)}>
-        {label && (
-          <label htmlFor={inputId} className={FIELD_LABEL}>
-            {label}
-          </label>
-        )}
+        {label &&
+          (hintId ? (
+            <div className="mb-1.5 flex flex-wrap items-baseline gap-x-1.5">
+              <label htmlFor={inputId} className={cn(FIELD_LABEL, 'mb-0')}>
+                {label}
+              </label>
+              <span id={hintId} className="text-[12px] leading-[18px] text-ink-2">
+                {labelHint}
+              </span>
+            </div>
+          ) : (
+            <label htmlFor={inputId} className={FIELD_LABEL}>
+              {label}
+            </label>
+          ))}
         {isSearch ? (
           <div className="relative flex items-center">
             <Search

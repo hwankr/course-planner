@@ -104,7 +104,7 @@ function NumberField({
   placeholder,
   min = '0',
   error,
-  helperText,
+  labelHint,
 }: {
   label: string;
   value: string;
@@ -112,7 +112,8 @@ function NumberField({
   placeholder?: string;
   min?: string;
   error?: string;
-  helperText?: string;
+  /** 라벨 옆 짧은 설명 — 상자 아래에 두지 않아 옆 칸과 줄이 맞는다 */
+  labelHint?: string;
 }) {
   return (
     <Input
@@ -124,7 +125,7 @@ function NumberField({
       placeholder={placeholder}
       min={min}
       error={error}
-      helperText={helperText}
+      labelHint={labelHint}
     />
   );
 }
@@ -503,7 +504,7 @@ export function RequirementForm({ initialData, onSubmit, onCancel, isLoading, on
               value={earnedTotalCredits}
               onChange={setEarnedTotalCredits}
               placeholder="0"
-              helperText="이미 이수한 총 학점 (전공+교양+기타 포함)"
+              labelHint="전공+교양+기타"
               error={errors.earnedTotalCredits}
             />
             <NumberField label="교양" value={earnedGeneralCredits} onChange={setEarnedGeneralCredits} placeholder="0" error={errors.earnedGeneralCredits} />
