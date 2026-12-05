@@ -6,6 +6,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { MoreHorizontal } from 'lucide-react';
 import { CourseCard } from './CourseCard';
 import { ConfirmDialog, focusTarget, returnPlannerFocus, semesterFocusFallbacks } from './PlannerDialog';
+import { courseTooltipDuringDrag, TOUCH_TOOLTIP_DRAG_LIMIT } from '@/components/ui';
 import { usePlanStore } from '@/stores/planStore';
 import { cn } from '@/lib/utils';
 
@@ -61,18 +62,34 @@ function DraggableSemesterCourse({
   course,
   containerId,
   variant,
+  exporting,
   onRemove,
   onStatusChange,
 }: {
   course: SemesterColumnProps['semester']['courses'][number];
   containerId: string;
   variant: 'block' | 'row';
+  exporting: boolean;
   onRemove: () => void;
   onStatusChange?: (courseId: string, newStatus: CourseStatus) => void;
 }) {
-  const { listeners, setNodeRef, transform, isDragging } = useDraggable({
+  const { listeners, setNodeRef, transform, isDragging, activatorEvent, active } = useDraggable({
     id: course.id,
     data: { containerId, course, type: 'semester' },
+  });
+
+  // 터치 길게 누르기(150ms, 8px 이내)로 집어 올린 그 순간부터 전체 이름 말풍선을 띄운다 — 센서와 같은 판정을 쓴다.
+  // 손을 떼거나(끌기 끝) 끌기가 취소되면 isDragging 이 꺼져 닫히고, 시작점에서 10px 넘게 끌면 이번 끌기 동안은 닫아 둔다.
+  // 어떤 끌기든 진행 중인 동안 다른 과목의 말풍선은 모두 꺼 둔다(courseTooltipDuringDrag).
+  const farNow = !!transform && Math.hypot(transform.x, transform.y) > TOUCH_TOOLTIP_DRAG_LIMIT;
+  const [draggedAway, setDraggedAway] = useState(false);
+  if (isDragging && farNow && !draggedAway) setDraggedAway(true);
+  if (!isDragging && draggedAway) setDraggedAway(false);
+  const tooltip = courseTooltipDuringDrag({
+    dragActive: !!active,
+    isDragging,
+    touch: !!activatorEvent?.type.startsWith('touch'),
+    draggedAway: draggedAway || farNow,
   });
 
   return (
@@ -85,7 +102,15 @@ function DraggableSemesterCourse({
       // 평소엔 세로 스와이프를 브라우저 스크롤에 맡기고, 길게 눌러 드래그가 켜진 뒤에만 막는다
       style={{ transform: CSS.Translate.toString(transform), touchAction: isDragging ? 'none' : 'pan-y' }}
     >
-      <CourseCard course={course} variant={variant} onRemove={onRemove} onStatusChange={onStatusChange} />
+      <CourseCard
+        course={course}
+        variant={variant}
+        onRemove={onRemove}
+        onStatusChange={onStatusChange}
+        showTooltip={tooltip.open}
+        tooltipDisabled={tooltip.disabled}
+        exporting={exporting}
+      />
     </div>
   );
 }
@@ -359,6 +384,7 @@ export function SemesterColumn({
       course={course}
       containerId={droppableId}
       variant={variant === 'roadmap' ? 'block' : 'row'}
+      exporting={isExporting}
       onRemove={() => onRemoveCourse(course.id)}
       onStatusChange={onStatusChange}
     />
