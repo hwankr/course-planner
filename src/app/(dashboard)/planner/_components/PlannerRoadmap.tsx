@@ -5,10 +5,11 @@ import { Plus } from 'lucide-react';
 import { SemesterColumn } from '@/components/features/SemesterColumn';
 import { COURSE_STATE_CLASS } from '@/components/features/CourseCard';
 import { focusTarget } from '@/components/features/PlannerDialog';
-import { CATEGORY_CODES, CATEGORY_NAMES, CATEGORY_ORDER, CategoryDot, FilterChip } from '@/components/ui';
+import { CATEGORY_CODES, CATEGORY_NAMES, CATEGORY_ORDER, CategoryDot, FilterChip, STATUS_LABELS, StatusGlyph } from '@/components/ui';
 import { usePlanStore } from '@/stores/planStore';
+import { semesterPosition } from '@/lib/currentSemester';
 import { cn } from '@/lib/utils';
-import type { Term } from '@/types';
+import type { CurrentSemester, Term } from '@/types';
 import {
   TERMS,
   getAddableSlots,
@@ -40,6 +41,10 @@ interface PlannerRoadmapProps {
   onDeleteSemester: (year: number, term: Term) => void;
   onClearSemester: (year: number, term: Term) => void;
   onStatusChange: (courseId: string, status: CourseStatus) => void;
+  /** 수강 중인 학기 — 정해진 계획에서만. 학기 머리의 이수 / 수강중 / 예정 표시와 지난 학기 과목의 상태 칩을 정한다 */
+  currentSemester?: CurrentSemester | null;
+  /** 도구 줄 오른쪽의 '수강 중인 학기' 라벨 + 드롭다운 (정해진 계획에서만 page 가 준다) */
+  currentSemesterControl?: React.ReactNode;
   /** 5·6학년 열의 빈 학기 칸 '추가' — 학기 추가 대화상자를 그 학기로 연다 */
   onAddSlot: (slot: SemesterSlot) => void;
   /** 필터 옆 '학기 추가' — 5·6학년 중 넣을 수 있는 학기가 남아 있는 동안 늘 보인다 */
@@ -48,12 +53,8 @@ interface PlannerRoadmapProps {
   emptyNotice?: React.ReactNode;
 }
 
-const STATUS_LEGEND: Array<{ status: CourseStatus; label: string }> = [
-  { status: 'completed', label: '이수' },
-  { status: 'enrolled', label: '수강중' },
-  { status: 'planned', label: '예정' },
-  { status: 'failed', label: '재수강' },
-];
+/** 범례 순서: ✓ 이수 · ◐ 수강중 · ○ 예정 · ✕ 미이수 */
+const STATUS_LEGEND: CourseStatus[] = ['completed', 'enrolled', 'planned', 'failed'];
 
 export const PlannerRoadmap = forwardRef<HTMLElement, PlannerRoadmapProps>(function PlannerRoadmap(
   {
@@ -66,6 +67,8 @@ export const PlannerRoadmap = forwardRef<HTMLElement, PlannerRoadmapProps>(funct
     onDeleteSemester,
     onClearSemester,
     onStatusChange,
+    currentSemester = null,
+    currentSemesterControl,
     onAddSlot,
     onAddSemester,
     emptyNotice,
@@ -87,7 +90,7 @@ export const PlannerRoadmap = forwardRef<HTMLElement, PlannerRoadmapProps>(funct
       // ≥1024 가로 배치에서 남는 폭을 모두 차지한다(디자인 flex: 999 1 560px). 내보내기 캡처 중 과목 리스트가 숨어도 캡처 루트 폭을 채운다.
       className="flex min-w-0 flex-col gap-[18px] bg-surface px-7 pt-[22px] pb-9 lg:flex-1"
     >
-      {/* 학년 필터 + 조작 안내 */}
+      {/* 학년 필터 + 학기 추가 · 수강 중인 학기 */}
       <div data-export-ignore className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-2.5">
           <div role="group" aria-label="학년 필터" className="inline-flex flex-wrap gap-1">
@@ -110,22 +113,26 @@ export const PlannerRoadmap = forwardRef<HTMLElement, PlannerRoadmapProps>(funct
             </button>
           )}
         </div>
-        <span className="text-[13px] leading-[18px] text-ink-2">학기 이름을 누르면 선택, 과목 블록을 누르면 예정 ↔ 이수</span>
+        {currentSemesterControl}
       </div>
 
       {emptyNotice}
 
       {/* 학년 열: '전체'는 한 행에 두 학년(같은 폭 두 칸 — 1·2학년 / 3·4학년 / 5·6학년, 홀수면 마지막 학년은 왼쪽 한 칸),
-          학년 필터로 한 학년을 고르면 그 학년만 전체 폭. 문서 순서가 화면 순서(1행 → 2행)와 같다. */}
+          학년 필터로 한 학년을 고르면 그 학년만 전체 폭. 문서 순서가 화면 순서(1행 → 2행)와 같다.
+          학년 하나는 바깥 그리드의 두 행(학년 머리 · 학기 칸)을 차지하고 그 행을 같이 쓴다(subgrid) — 한 행의 두 학년은
+          머리 높이가 같아져(요약이 긴 쪽에 맞춤) 밑줄과 학기 칸 시작이 맞는다. 머리와 학기 칸 사이는 학년 안의 행 간격(6px)이
+          바깥 행 간격(24px)을 대신한다. subgrid 를 모르는 브라우저에서는 학년마다 머리 · 학기 두 행의 그리드(학년끼리 맞추지 않는 배치)가 된다. */}
       <div className={cn('grid items-start gap-x-3 gap-y-6', yearFilter ? 'grid-cols-1' : 'grid-cols-2')}>
         {years.map((year) => {
           const yearSemesters = semesters.filter((s) => s.year === year);
           const started = yearHasCourses(yearSemesters);
           return (
-            <div key={year} className="flex min-w-0 flex-col gap-1.5">
+            <div key={year} className="row-span-2 grid min-w-0 grid-cols-1 grid-rows-subgrid gap-y-1.5">
+              {/* 머리는 행 높이까지 늘고(밑줄은 아래 끝) 글은 위에 붙는다 */}
               <div
                 className={cn(
-                  'flex flex-wrap items-baseline gap-x-2 gap-y-1 border-b-2 pb-2',
+                  'flex flex-wrap content-start items-baseline gap-x-2 gap-y-1 border-b-2 pb-2',
                   started ? 'border-ink' : 'border-line-strong'
                 )}
               >
@@ -139,7 +146,8 @@ export const PlannerRoadmap = forwardRef<HTMLElement, PlannerRoadmapProps>(funct
                 </h2>
                 <span className="text-[12px] leading-4 text-ink-2">{getYearMeta(yearSemesters)}</span>
               </div>
-              <div className="grid grid-cols-2 items-start gap-1">
+              {/* 학기 칸은 늘이지 않는다(한 행에서 과목이 적은 쪽은 지금처럼 짧다) */}
+              <div className="grid grid-cols-2 items-start gap-1 self-start">
                 {TERMS.map((term) => {
                   const semester = yearSemesters.find((s) => s.term === term);
                   if (semester) {
@@ -154,6 +162,7 @@ export const PlannerRoadmap = forwardRef<HTMLElement, PlannerRoadmapProps>(funct
                         onDelete={isBaseSlot(semester) ? undefined : () => onDeleteSemester(semester.year, semester.term)}
                         onClear={() => onClearSemester(semester.year, semester.term)}
                         onStatusChange={onStatusChange}
+                        position={semesterPosition(semester, currentSemester)}
                       />
                     );
                   }
@@ -208,10 +217,13 @@ export const PlannerRoadmap = forwardRef<HTMLElement, PlannerRoadmapProps>(funct
           aria-label="상태 표시"
           className={cn('m-0 flex list-none gap-x-3.5 gap-y-1.5 p-0', isExporting ? 'flex-nowrap' : 'flex-wrap')}
         >
-          {STATUS_LEGEND.map(({ status, label }) => (
-            <li key={status} className="inline-flex items-center gap-1.5 text-[12px] leading-4 text-ink-2">
-              <span aria-hidden="true" className={cn('h-3 w-5 rounded-[4px] bg-surface', COURSE_STATE_CLASS[status].box)} />
-              {label}
+          {STATUS_LEGEND.map((status) => (
+            <li
+              key={status}
+              className={cn('inline-flex items-center gap-[5px] text-[12px] leading-4 text-ink-2', COURSE_STATE_CLASS[status].status)}
+            >
+              <StatusGlyph status={status} className="h-3 w-3" />
+              {STATUS_LABELS[status]}
             </li>
           ))}
         </ul>

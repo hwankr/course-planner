@@ -3,10 +3,12 @@
 import { forwardRef } from 'react';
 import { Plus } from 'lucide-react';
 import { SemesterColumn, SemesterMenu } from '@/components/features/SemesterColumn';
+import { SemesterPositionPill } from '@/components/features/CurrentSemesterPicker';
 import { focusTarget } from '@/components/features/PlannerDialog';
 import { Button, SegmentedControl } from '@/components/ui';
+import { semesterPosition } from '@/lib/currentSemester';
 import { cn } from '@/lib/utils';
-import type { Term } from '@/types';
+import type { CurrentSemester, Term } from '@/types';
 import {
   TERMS,
   getAddableSlots,
@@ -16,7 +18,7 @@ import {
   isBaseSlot,
   sameSlot,
   semesterTitle,
-  sumCredits,
+  sumEarnableCredits,
   termLabel,
   yearHasCourses,
   type CourseStatus,
@@ -25,7 +27,8 @@ import {
 } from '../_lib/roadmap';
 
 // Mobile(<768) 수강 계획: 학년 4칸(+5·6학년) 세그먼트 → 학기 제목·메타 + 1/2학기 세그먼트 → 과목 행.
-// 과목 행을 누르면 상태가 바뀌고(이수 ↔ 예정), '과목 추가'는 과목 리스트 바텀 시트를 연다.
+// 수강 중인 학기가 정해진 계획이면 학기 제목 아래에 이수 / 수강중 / 예정 표시, 학년 · 학기 버튼에 수강 중인 학기 점이 붙고,
+// 지난 학기 과목 행의 상태 칩으로 이수 ↔ 미이수를 고른다. '과목 추가'는 과목 리스트 바텀 시트를 연다.
 // 1–4학년의 1·2학기(기본 학기)는 계획에 없어도 빈 학기로 보인다(semesters 에 채워져 온다). 삭제는 5·6학년 학기만.
 
 interface SemesterHandlers {
@@ -34,6 +37,13 @@ interface SemesterHandlers {
   onDeleteSemester: (year: number, term: Term) => void;
   onClearSemester: (year: number, term: Term) => void;
   onStatusChange: (courseId: string, status: CourseStatus) => void;
+  /** 수강 중인 학기 — 정해진 계획에서만 (학기 표시 · 상태 칩 · 학년/학기 버튼의 점) */
+  currentSemester?: CurrentSemester | null;
+}
+
+/** 수강 중인 학기 표시 점 (학년 · 학기 전환 버튼의 오른쪽 위) */
+function CurrentDot() {
+  return <span aria-hidden="true" className="absolute top-1.5 right-2 h-1.5 w-1.5 rounded-full bg-accent" />;
 }
 
 interface MobileSemesterViewProps extends SemesterHandlers {
@@ -61,6 +71,7 @@ export const MobileSemesterView = forwardRef<HTMLElement, MobileSemesterViewProp
     onDeleteSemester,
     onClearSemester,
     onStatusChange,
+    currentSemester = null,
   },
   ref
 ) {
@@ -68,10 +79,22 @@ export const MobileSemesterView = forwardRef<HTMLElement, MobileSemesterViewProp
   const title = semesterTitle(view.year, view.term);
   // 학년 세그먼트는 화면의 학년 목록으로만 만든다 — 보던 학년이 사라지면 화면이 기본 학기로 옮긴다(page.tsx)
   const years = getDisplayYears(semesters);
+  const here = currentSemester?.kind === 'semester' ? currentSemester : null;
+  const position = semester ? semesterPosition(semester, currentSemester) : null;
 
-  const state = semester ? getSemesterState(semester.courses) : null;
+  // 미이수 과목이 있으면 계획을 정했든 안 했든 미이수 과목 수를 덧붙인다 (SemesterColumn 의 semesterStateParts 와 같은 규칙).
+  // 정해진 계획: 학기 표시가 상태를 말한다 · 정하지 않은 계획: 과목 상태로 고른 학기 상태 글자('미이수 있음'은 미이수 과목 수가 대신한다)
+  const failed = semester ? semester.courses.filter((c) => c.status === 'failed').length : 0;
+  const word = semester && !position ? getSemesterState(semester.courses) : null;
   const meta = semester
-    ? [`${sumCredits(semester.courses)}학점`, `${semester.courses.length}과목`, state].filter(Boolean).join(' · ')
+    ? [
+        `${sumEarnableCredits(semester.courses)}학점`,
+        `${semester.courses.length}과목`,
+        word === '미이수 있음' ? null : word,
+        failed > 0 ? `미이수 ${failed}과목` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
     : '아직 추가하지 않은 학기';
 
   return (
@@ -80,7 +103,20 @@ export const MobileSemesterView = forwardRef<HTMLElement, MobileSemesterViewProp
       <div className="flex flex-col gap-3 px-4 pt-3">
         <SegmentedControl
           aria-label="학년 선택"
-          options={years.map((y) => ({ value: y, label: `${y}학년` }))}
+          options={years.map((y) =>
+            here?.year === y
+              ? {
+                  value: y,
+                  label: (
+                    <>
+                      {y}학년
+                      <CurrentDot />
+                    </>
+                  ),
+                  ariaLabel: `${y}학년, 수강 중인 학기`,
+                }
+              : { value: y, label: `${y}학년` }
+          )}
           value={view.year}
           onChange={(year) => onViewChange({ year, term: view.term })}
           fullWidth
@@ -90,11 +126,31 @@ export const MobileSemesterView = forwardRef<HTMLElement, MobileSemesterViewProp
             <h2 id="m-sem-title" className="m-0 text-[18px] leading-6 font-bold tracking-[-0.02em] text-ink">
               {title}
             </h2>
-            <span className="truncate text-[12px] leading-4 text-ink-2">{meta}</span>
+            {position ? (
+              <span className="flex min-w-0 items-center gap-1.5 pt-0.5">
+                <SemesterPositionPill position={position} size="md" />
+                <span className="truncate text-[12px] leading-4 text-ink-2">{meta}</span>
+              </span>
+            ) : (
+              <span className="truncate text-[12px] leading-4 text-ink-2">{meta}</span>
+            )}
           </div>
           <SegmentedControl
             aria-label="학기 전환"
-            options={TERMS.map((term) => ({ value: term, label: termLabel(term) }))}
+            options={TERMS.map((term) =>
+              here?.year === view.year && here.term === term
+                ? {
+                    value: term,
+                    label: (
+                      <>
+                        {termLabel(term)}
+                        <CurrentDot />
+                      </>
+                    ),
+                    ariaLabel: `${termLabel(term)}, 수강 중인 학기`,
+                  }
+                : { value: term, label: termLabel(term) }
+            )}
             value={view.term}
             onChange={(term) => onViewChange({ year: view.year, term })}
             className="shrink-0"
@@ -113,6 +169,7 @@ export const MobileSemesterView = forwardRef<HTMLElement, MobileSemesterViewProp
               isFocused
               onRemoveCourse={(courseId) => onRemoveCourse(semester.year, semester.term, courseId)}
               onStatusChange={onStatusChange}
+              position={position}
             />
             <button
               ref={catalogTriggerRef}
@@ -166,7 +223,17 @@ interface MobileAllSemestersProps extends SemesterHandlers {
 
 /** 전체 학기 목록 (모바일): 학년별로 학기 패널을 세로로 쌓는다 — 과목을 길게 눌러 다른 학기로 옮길 수 있다 */
 export const MobileAllSemesters = forwardRef<HTMLElement, MobileAllSemestersProps>(function MobileAllSemesters(
-  { semesters, focusedSemester, onPickSemester, onAddSemester, onRemoveCourse, onDeleteSemester, onClearSemester, onStatusChange },
+  {
+    semesters,
+    focusedSemester,
+    onPickSemester,
+    onAddSemester,
+    onRemoveCourse,
+    onDeleteSemester,
+    onClearSemester,
+    onStatusChange,
+    currentSemester = null,
+  },
   ref
 ) {
   const years = Array.from(new Set(semesters.map((s) => s.year))).sort((a, b) => a - b);
@@ -212,6 +279,7 @@ export const MobileAllSemesters = forwardRef<HTMLElement, MobileAllSemestersProp
                 onDelete={isBaseSlot(semester) ? undefined : () => onDeleteSemester(semester.year, semester.term)}
                 onClear={() => onClearSemester(semester.year, semester.term)}
                 onStatusChange={onStatusChange}
+                position={semesterPosition(semester, currentSemester)}
               />
             ))}
           </div>

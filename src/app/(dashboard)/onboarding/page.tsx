@@ -11,8 +11,11 @@ import { cn } from '@/lib/utils';
 import { useGuestStore } from '@/stores/guestStore';
 import { useGuestProfileStore } from '@/stores/guestProfileStore';
 import { useGuestGraduationStore } from '@/stores/guestGraduationStore';
+import { useGuestPlanStore } from '@/stores/guestPlanStore';
 import type { MajorType } from '@/types';
 import { DEFAULT_REQUIREMENT_YEAR } from '@/lib/constants';
+import { guessCurrentSemester } from '@/lib/currentSemester';
+import { BASE_CURRENT_SEMESTERS, currentSemesterKey, currentSemesterLabel } from '@/components/features/CurrentSemesterPicker';
 import { validatePriorCredits, type PriorCreditFields } from '@/lib/priorCredits';
 
 const EMPTY_DEPARTMENTS: { _id: string; code: string; name: string; college?: string }[] = [];
@@ -165,6 +168,8 @@ export default function OnboardingPage() {
   // Step 1 data
   const [departmentId, setDepartmentId] = useState('');
   const [enrollmentYear, setEnrollmentYear] = useState('');
+  // 수강 중인 학기: 직접 고르기 전에는 입학연도와 오늘로 추정한 값을 따라간다 (고른 뒤에는 그 값, "4-spring" 꼴)
+  const [currentSemesterPick, setCurrentSemesterPick] = useState<string | null>(null);
   const [majorType, setMajorType] = useState<MajorType>('single');
   const [secondaryDepartmentId, setSecondaryDepartmentId] = useState('');
   const [availableMajorTypes, setAvailableMajorTypes] = useState<MajorType[]>(['single', 'double', 'minor']);
@@ -471,6 +476,15 @@ export default function OnboardingPage() {
 
   const isCompleting = !isGuest && completeMutation.isPending;
 
+  // 입학연도를 다 치기 전(네 자리가 아닌 값)에는 입학연도 없이 추정한다
+  const typedEnrollmentYear = parseInt(enrollmentYear);
+  const guessedCurrentSemester = currentSemesterKey(
+    guessCurrentSemester({ semesters: [], enrollmentYear: typedEnrollmentYear >= 1000 ? typedEnrollmentYear : null })
+  );
+  const currentSemesterValue = currentSemesterPick ?? guessedCurrentSemester;
+  const currentSemester =
+    BASE_CURRENT_SEMESTERS.find((option) => currentSemesterKey(option) === currentSemesterValue) ?? BASE_CURRENT_SEMESTERS[0];
+
   const handleComplete = async () => {
     if (isCompleting) return;
     setServerError('');
@@ -514,6 +528,8 @@ export default function OnboardingPage() {
         ...(majorType === 'minor' ? { earnedMinorCredits, earnedMinorRequiredCredits } : {}),
         requirementYear,
       });
+      const guestPlans = useGuestPlanStore.getState();
+      guestPlans.setCurrentSemester(guestPlans.getOrCreatePlan().id, currentSemester);
       router.push('/planner');
       return;
     }
@@ -524,6 +540,7 @@ export default function OnboardingPage() {
         majorType,
         secondaryDepartmentId: secondaryDepartmentId || undefined,
         enrollmentYear: parseInt(enrollmentYear),
+        currentSemester,
         graduationRequirements: {
           majorType,
           totalCredits,
@@ -654,6 +671,22 @@ export default function OnboardingPage() {
                   {...profileFieldA11y('enrollmentYear')}
                 />
                 {profileAlert('enrollmentYear')}
+              </div>
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <Select
+                  id="onboarding-current-semester"
+                  label="수강 중인 학기"
+                  value={currentSemesterValue}
+                  onChange={(e) => setCurrentSemesterPick(e.target.value)}
+                  // 보이는 값(추정값)을 그대로 다시 골라도 고른 것이다 — 이후 입학연도를 바꿔도 따라 바뀌지 않는다
+                  onConfirm={setCurrentSemesterPick}
+                >
+                  {BASE_CURRENT_SEMESTERS.map((option) => (
+                    <option key={currentSemesterKey(option)} value={currentSemesterKey(option)}>
+                      {currentSemesterLabel(option)}
+                    </option>
+                  ))}
+                </Select>
               </div>
             </div>
 

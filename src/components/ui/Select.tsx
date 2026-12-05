@@ -26,6 +26,12 @@ export interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElemen
   fieldSize?: FieldSize;
   /** 오류 문구 — 주면 빨간 테두리 + aria-invalid, 아래에 12/16 안내(입력과 연결) */
   error?: string;
+  /**
+   * 이용자가 항목을 직접 골랐을 때 그 값으로 부른다 — 지금 값을 다시 골라도 부른다(onChange 는 값이 바뀔 때만).
+   * 직접 고르기: 항목 누름 · Enter · 스페이스 · Alt+↑ · 닫힌 채 글자 입력. 고르지 않고 닫기(Escape · 바깥 누름)와
+   * Tab 으로 떠나기는 아니다. 값이 바뀌는 고르기면 onChange 다음에 온다. 주지 않으면 동작은 전과 같다.
+   */
+  onConfirm?: (value: string) => void;
 }
 
 interface OptionItem {
@@ -78,6 +84,19 @@ function collectOptions(children: React.ReactNode, group?: string, groupDisabled
   return out;
 }
 
+/**
+ * 고르기 한 번의 결과: 숨긴 select 의 값을 바꿀지(change), onConfirm 에 알릴 값(confirm).
+ * explicit — 이용자가 그 항목을 직접 골랐는가(Tab 으로 떠나며 가리키던 항목이 들어간 것은 아니다).
+ */
+export function selectCommitResult(
+  option: { value: string; disabled: boolean } | undefined,
+  currentValue: string,
+  explicit: boolean
+): { change: boolean; confirm: string | null } {
+  if (!option || option.disabled) return { change: false, confirm: null };
+  return { change: option.value !== currentValue, confirm: explicit ? option.value : null };
+}
+
 /** 폼에서 브라우저 검사에 걸린 첫 칸 */
 function firstInvalid(form: HTMLFormElement | null) {
   return Array.from(form?.elements ?? []).find((el) => {
@@ -110,6 +129,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
       value,
       defaultValue,
       onChange,
+      onConfirm,
       disabled,
       'aria-label': ariaLabel,
       'aria-labelledby': ariaLabelledBy,
@@ -200,14 +220,20 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
       return () => window.clearTimeout(timer);
     }, [phase]);
 
-    /** 고르기: 숨긴 select 의 값을 바꾸고 브라우저가 내는 것과 같은 input · change 를 낸다 */
-    const commit = (index: number) => {
-      const option = options[index];
+    /**
+     * 고르기: 값이 바뀌면 숨긴 select 의 값을 바꾸고 브라우저가 내는 것과 같은 input · change 를 낸다.
+     * 직접 고른 것(explicit)이면 같은 값이어도 onConfirm 에 알린다.
+     */
+    const commit = (index: number, explicit = true) => {
       const el = selectRef.current;
-      if (!option || option.disabled || !el || el.value === option.value) return;
-      el.value = option.value;
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      el.dispatchEvent(new Event('change', { bubbles: true }));
+      if (!el) return;
+      const result = selectCommitResult(options[index], el.value, explicit);
+      if (result.change) {
+        el.value = options[index].value;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      if (result.confirm !== null) onConfirm?.(result.confirm);
     };
 
     /** from 에서 delta 방향으로 고를 수 있는 다음 항목 (없으면 from) */
@@ -314,8 +340,8 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
           close();
           break;
         case 'Tab':
-          // 가리키던 항목을 고르고 닫는다. 포커스 이동은 브라우저에 맡긴다
-          commit(activeIndex);
+          // 가리키던 항목을 고르고 닫는다(직접 고른 것은 아니다 — onConfirm 없음). 포커스 이동은 브라우저에 맡긴다
+          commit(activeIndex, false);
           close();
           break;
       }

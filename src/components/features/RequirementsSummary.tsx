@@ -743,8 +743,7 @@ export function RequirementsSummary({ layout = 'desktop', caption }: Requirement
               <RequirementTile key={tile.key} tile={tile} />
             ))}
           </div>
-          <div data-export-ignore className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[12px] leading-4 text-ink-2">
-            <span>과목 블록을 누르면 바로 반영돼요</span>
+          <div data-export-ignore className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 text-[12px] leading-4 text-ink-2">
             <button
               type="button"
               onClick={() => setIsEditing(true)}

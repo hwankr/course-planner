@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   getAddableSlots,
   getDisplayYears,
+  getSemesterState,
   getYearMeta,
   isBaseSlot,
   pickDefaultSlot,
@@ -110,7 +111,7 @@ test('pickDefaultSlot: enrolled (last) → planned (first) → any course (last)
     year: 3,
     term: 'spring',
   });
-  // 이수·재수강만 있으면 과목이 있는 마지막 학기 (그 뒤의 빈 학기가 아니라)
+  // 이수·미이수만 있으면 과목이 있는 마지막 학기 (그 뒤의 빈 학기가 아니라)
   const done = [sem(1, 'spring', [course('a', 'completed')]), sem(2, 'fall', [course('f', 'failed')]), sem(5, 'spring')];
   assert.deepEqual(pickDefaultSlot(withBaseSemesters(done)), { year: 2, term: 'fall' });
 });
@@ -124,4 +125,26 @@ test('getYearMeta / yearHasCourses: a year without any course reads "아직 계�
   assert.equal(yearHasCourses(year), true);
   assert.equal(getYearMeta(year), '5학점 · 수강중 3 · 예정 2');
   assert.equal(getYearMeta([sem(3, 'spring', [course('c', 'completed', 3)]), sem(3, 'fall')]), '3학점 · 모두 이수');
+});
+
+test('pickDefaultSlot: a decided plan shows the current semester first when it is on screen', () => {
+  const plan = [sem(2, 'fall', [course('c', 'enrolled')]), sem(5, 'spring', [course('d', 'planned')])];
+  // 기본 학기면 비어 있어도 그 학기
+  assert.deepEqual(pickDefaultSlot(withBaseSemesters(plan), { kind: 'semester', year: 4, term: 'fall' }), { year: 4, term: 'fall' });
+  // 계획에 있는 5·6학년 학기
+  assert.deepEqual(pickDefaultSlot(plan, { kind: 'semester', year: 5, term: 'spring' }), { year: 5, term: 'spring' });
+  // 화면에 없는 학기(추가하지 않은 6학년) · 모든 학기 마침 · 정하지 않은 계획은 예전 규칙
+  assert.deepEqual(pickDefaultSlot(withBaseSemesters(plan), { kind: 'semester', year: 6, term: 'fall' }), { year: 2, term: 'fall' });
+  assert.deepEqual(pickDefaultSlot(withBaseSemesters(plan), { kind: 'done' }), { year: 2, term: 'fall' });
+  assert.deepEqual(pickDefaultSlot(withBaseSemesters(plan), null), { year: 2, term: 'fall' });
+});
+
+test('getYearMeta / getSemesterState: 미이수 credits are left out of the total, 미이수 courses are counted', () => {
+  const year = [
+    sem(4, 'spring', [course('a', 'completed', 9), course('f', 'failed', 3)]),
+    sem(4, 'fall', [course('b', 'enrolled', 10)]),
+  ];
+  assert.equal(getYearMeta(year), '19학점 · 수강중 10 · 미이수 1과목');
+  assert.equal(getYearMeta([sem(1, 'spring', [course('a', 'completed', 3), course('f', 'failed', 3)])]), '3학점 · 미이수 1과목');
+  assert.equal(getSemesterState([{ status: 'completed' }, { status: 'failed' }]), '미이수 있음');
 });

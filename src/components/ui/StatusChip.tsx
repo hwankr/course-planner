@@ -3,7 +3,7 @@ import { forwardRef } from 'react';
 import { cn } from '@/lib/utils';
 
 // v2 "상태는 채움으로" (Foundations "상태 — 채움", Components "과목 행"):
-// 이수 = 꽉 찬 남색 · 수강중 = 파랑 · 예정 = 흰 바탕 + 옅은 파랑 테두리 · 재수강 = 옅은 빨강 면.
+// 이수 = 꽉 찬 남색 · 수강중 = 파랑 · 예정 = 흰 바탕 + 옅은 파랑 테두리 · 미이수 = 옅은 빨강 면.
 // 1.5px 테두리, 둥글기 999, 13/600, 아이콘 14px.
 
 export type CourseStatusValue = 'planned' | 'enrolled' | 'completed' | 'failed';
@@ -13,7 +13,7 @@ export const STATUS_LABELS: Record<CourseStatusValue, string> = {
   planned: '예정',
   enrolled: '수강중',
   completed: '이수',
-  failed: '재수강',
+  failed: '미이수',
 };
 
 /** 상태별 채움·테두리·글자 클래스 */
@@ -67,8 +67,7 @@ export function StatusGlyph({ status, className }: { status: CourseStatusValue; 
     case 'failed':
       return (
         <svg {...common}>
-          <path d="M13 8.2A5 5 0 1 1 11.4 4.4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-          <polyline points="13.2 2.4 13.2 5.6 10 5.6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
         </svg>
       );
   }
@@ -76,7 +75,7 @@ export function StatusGlyph({ status, className }: { status: CourseStatusValue; 
 
 export interface StatusChipProps extends React.HTMLAttributes<HTMLSpanElement> {
   status: CourseStatusValue;
-  /** 기본 라벨(이수·수강중·예정·재수강) 대신 표시할 글자 */
+  /** 기본 라벨(이수·수강중·예정·미이수) 대신 표시할 글자 */
   label?: React.ReactNode;
   size?: keyof typeof SIZE_CLASS;
 }

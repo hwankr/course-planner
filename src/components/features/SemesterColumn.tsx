@@ -5,9 +5,11 @@ import { useDroppable, useDraggable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
 import { MoreHorizontal } from 'lucide-react';
 import { CourseCard } from './CourseCard';
+import { SEMESTER_POSITION_LABEL, SemesterPositionPill } from './CurrentSemesterPicker';
 import { ConfirmDialog, focusTarget, returnPlannerFocus, semesterFocusFallbacks } from './PlannerDialog';
 import { courseTooltipDuringDrag, TOUCH_TOOLTIP_DRAG_LIMIT } from '@/components/ui';
 import { usePlanStore } from '@/stores/planStore';
+import type { SemesterPosition } from '@/lib/currentSemester';
 import { cn } from '@/lib/utils';
 
 type CourseStatus = 'planned' | 'enrolled' | 'completed' | 'failed';
@@ -31,7 +33,13 @@ interface SemesterColumnProps {
   isFocused?: boolean;
   onFocus?: () => void;
   compact?: boolean;     // Kept for call-site compatibility
+  /** 지난 학기 과목의 이수 ↔ 미이수 변경 (position 이 'past' 일 때 과목의 상태 칩이 쓴다) */
   onStatusChange?: (courseId: string, newStatus: CourseStatus) => void;
+  /**
+   * 수강 중인 학기와 견준 이 학기의 자리 (semesterPosition). 정해진 계획에서만 주고, 머리에 이수 / 수강중 / 예정 표시가 붙는다.
+   * null · 생략: 수강 중인 학기를 정하지 않은 계획 — 표시 없이 예전 상태 글자를 쓰고, 과목 상태는 글리프로만 보인다.
+   */
+  position?: SemesterPosition | null;
   /** false면 머리줄을 그리지 않는다 (모바일 선택 학기 화면이 자체 머리줄을 가짐) */
   showHeader?: boolean;
   /** 호환용: tall 은 variant="list" 와 같다 */
@@ -49,14 +57,36 @@ function termLabelOf(term: string) {
   return term === 'spring' ? '1학기' : '2학기';
 }
 
-/** 학기 상태 (디자인 stateOf) */
+/** 학기 상태 (디자인 stateOf) — '미이수 있음'은 화면에서 '미이수 n과목'으로 바꿔 쓴다(semesterStateParts) */
 function semesterState(courses: Array<{ status: CourseStatus }>) {
   if (courses.length === 0) return null;
   if (courses.every((c) => c.status === 'completed')) return '이수';
   if (courses.some((c) => c.status === 'enrolled')) return '수강중';
-  if (courses.some((c) => c.status === 'failed')) return '재수강 있음';
+  if (courses.some((c) => c.status === 'failed')) return '미이수 있음';
   return '예정';
 }
+
+/**
+ * 학기 머리의 상태 글자들. 미이수 과목이 있으면 계획을 정했든 안 했든 '미이수 n과목'을 넣는다.
+ * 정해진 계획: 학기 자리 표시(이수 / 수강중 / 예정)가 상태를 말하므로 '미이수 n과목'만.
+ * 정하지 않은 계획: 과목 상태로 고른 학기 상태 글자(수강중 등) + '미이수 n과목' ('미이수 있음'은 '미이수 n과목'이 대신한다).
+ */
+export function semesterStateParts(courses: Array<{ status: CourseStatus }>, decided: boolean): string[] {
+  const failed = courses.filter((c) => c.status === 'failed').length;
+  const failedText = failed > 0 ? `미이수 ${failed}과목` : null;
+  const word = decided ? null : semesterState(courses);
+  return [word === '미이수 있음' ? null : word, failedText].filter((part): part is string => !!part);
+}
+
+/**
+ * 로드맵 학기 머리의 폭 질의(@container/head) 문턱. 이보다 좁으면 이름 / 표시 / 학점 세 줄로 쌓고 ⋯ 은 이름 줄 오른쪽에 띄운다.
+ * 한 줄에 필요한 폭: 머리 버튼 좌우 여백 12 + 이름 32.9 + 간격 6 + 가장 긴 표시(수강중) 54.1 + 간격 2 + ⋯ 28 = 134.9 → 135.
+ * 표시가 있는 머리(정해진 계획)에만 쓴다 — 표시 없는 두 줄 머리에서 ⋯ 을 띄우면 학점 줄이 ⋯ 아래로 들어간다.
+ */
+const HEAD_STACK = {
+  line1: '@max-[135px]/head:flex-col @max-[135px]/head:items-start @max-[135px]/head:gap-px',
+  menu: '@max-[135px]/head:absolute @max-[135px]/head:top-0 @max-[135px]/head:right-0',
+};
 
 function DraggableSemesterCourse({
   course,
@@ -65,6 +95,7 @@ function DraggableSemesterCourse({
   exporting,
   onRemove,
   onStatusChange,
+  statusEditable,
 }: {
   course: SemesterColumnProps['semester']['courses'][number];
   containerId: string;
@@ -72,6 +103,7 @@ function DraggableSemesterCourse({
   exporting: boolean;
   onRemove: () => void;
   onStatusChange?: (courseId: string, newStatus: CourseStatus) => void;
+  statusEditable: boolean;
 }) {
   const { listeners, setNodeRef, transform, isDragging, activatorEvent, active } = useDraggable({
     id: course.id,
@@ -94,7 +126,7 @@ function DraggableSemesterCourse({
 
   return (
     // 끌기는 마우스(8px 이동)·터치(길게 누르기)로만 켜진다 — 키보드 센서가 없으므로 끌기 래퍼는 탭 정지점이 아니다.
-    // 키보드로는 블록 안의 상태 버튼·빼기 버튼을 쓴다.
+    // 키보드로는 블록 안의 상태 칩·빼기 버튼을 쓴다. 상태 칩은 누름을 여기까지 올려 보내지 않아 끌기가 켜지지 않는다.
     <div
       ref={setNodeRef}
       {...listeners}
@@ -107,6 +139,7 @@ function DraggableSemesterCourse({
         variant={variant}
         onRemove={onRemove}
         onStatusChange={onStatusChange}
+        statusEditable={statusEditable}
         showTooltip={tooltip.open}
         tooltipDisabled={tooltip.disabled}
         exporting={exporting}
@@ -347,6 +380,7 @@ export function SemesterColumn({
   isFocused = false,
   onFocus,
   onStatusChange,
+  position = null,
   showHeader = true,
   rowSize = 'default',
   variant: variantProp,
@@ -361,11 +395,14 @@ export function SemesterColumn({
 
   const { setNodeRef, isOver } = useDroppable({ id: droppableId });
 
-  const total = semester.courses.reduce((sum, c) => sum + c.credits, 0);
+  // 미이수 과목의 학점은 학기 학점에 넣지 않는다 (과목 수에는 넣는다)
+  const total = semester.courses.reduce((sum, c) => sum + (c.status === 'failed' ? 0 : c.credits), 0);
   const count = semester.courses.length;
-  const state = semesterState(semester.courses);
+  const failedCount = semester.courses.filter((c) => c.status === 'failed').length;
+  const failedText = failedCount > 0 ? `미이수 ${failedCount}과목` : null;
   const meta = `${total}학점 · ${count}과목`;
-  const headAria = [title, meta, state].filter(Boolean).join(', ');
+  const stateParts = semesterStateParts(semester.courses, !!position);
+  const headAria = [title, position && SEMESTER_POSITION_LABEL[position], meta, ...stateParts].filter(Boolean).join(', ');
 
   // 학기 관리(⋯): 삭제할 수 있거나(5·6학년) 비울 과목이 있을 때만. 1–4학년 기본 학기는 삭제가 없어 과목이 없으면 메뉴도 없다
   const hasMenu = !!onDelete || (!!onClear && count > 0);
@@ -389,6 +426,7 @@ export function SemesterColumn({
       exporting={isExporting}
       onRemove={() => onRemoveCourse(course.id)}
       onStatusChange={onStatusChange}
+      statusEditable={position === 'past'}
     />
   ));
 
@@ -403,7 +441,9 @@ export function SemesterColumn({
         )}
       >
         {showHeader && (
-          <div className="flex items-start gap-0.5">
+          // 폭 질의 상자: 표시가 있고 좁으면(HEAD_STACK) 이름 / 표시 / 학점 세 줄, ⋯ 은 이름 줄 오른쪽에 띄우고 학점 줄은 ⋯ 아래까지 쓴다.
+          // 표시가 없는 머리(고르지 않은 계획)는 늘 두 줄 그대로, ⋯ 은 옆자리
+          <div className="@container/head relative flex items-start gap-0.5">
             <button
               type="button"
               onClick={onFocus}
@@ -417,13 +457,18 @@ export function SemesterColumn({
                 focused ? 'text-accent' : 'text-ink'
               )}
             >
-              <span className="text-[14px] leading-5 font-bold">{termLabel}</span>
-              {/* 디자인대로 학점만 보인다 (과목 수·상태는 aria-label · title 로) */}
+              <span className={cn('flex min-w-0 items-center gap-1.5', position && HEAD_STACK.line1)}>
+                <span className="text-[14px] leading-5 font-bold">{termLabel}</span>
+                {position && <SemesterPositionPill position={position} />}
+              </span>
+              {/* 디자인대로 학점(과 미이수 과목 수)만 보인다 (과목 수·상태는 aria-label · title 로).
+                  자리가 모자라면 끝에서부터 …으로 줄인다 — 가장 좁은 칸(1024 화면)에서도 'N학점'은 다 보이고
+                  줄어드는 것은 뒤의 '미이수 n과목'뿐이다. 세 줄로 쌓인 머리에서는 ⋯ 아래까지 머리 전체 폭을 쓴다 */}
               <span className={cn('truncate text-[12px] leading-4 font-medium', focused ? 'text-accent' : 'text-ink-2')}>
-                {total}학점
+                {[`${total}학점`, failedText].filter(Boolean).join(' · ')}
               </span>
             </button>
-            {menu && <div className="pt-1">{menu}</div>}
+            {menu && <div className={cn('pt-1', position && HEAD_STACK.menu)}>{menu}</div>}
           </div>
         )}
 
@@ -465,9 +510,12 @@ export function SemesterColumn({
               focused ? 'text-accent' : 'text-ink'
             )}
           >
-            <span className="text-[16px] leading-6 font-bold">{title}</span>
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="text-[16px] leading-6 font-bold">{title}</span>
+              {position && <SemesterPositionPill position={position} />}
+            </span>
             <span className={cn('truncate text-[12px] leading-4', focused ? 'text-accent' : 'text-ink-2')}>
-              {[meta, state].filter(Boolean).join(' · ')}
+              {[meta, ...stateParts].join(' · ')}
             </span>
           </button>
           {menu}

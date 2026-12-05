@@ -137,8 +137,8 @@ export default function HelpPage() {
                   <StepText key="add-course" title="과목 담기">
                     과목 리스트에서 검색하고 + 를 누르거나, 학기로 끌어다 놓으세요.
                   </StepText>,
-                  <StepText key="status" title="상태 바꾸기">
-                    과목 블록을 누르면 예정 ↔ 이수로 바뀌고, 졸업 요건에 바로 반영돼요.
+                  <StepText key="status" title="과목 상태">
+                    수강 중인 학기를 고르면 앞 학기는 이수, 뒤 학기는 예정이 돼요. 학점을 못 받은 과목은 지난 학기에서 미이수로 바꿔요.
                   </StepText>,
                 ]}
               />

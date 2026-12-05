@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useState, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useState, useCallback, useId, useMemo, useRef, useSyncExternalStore } from 'react';
 import { DndContext, DragOverlay, pointerWithin, closestCenter, useSensor, useSensors, MouseSensor, TouchSensor, type DragStartEvent, type DragEndEvent, type CollisionDetection } from '@dnd-kit/core';
-import { useQueryClient } from '@tanstack/react-query';
-import { useMyPlan, useAddCourse, useRemoveCourse, useMoveCourse, useAddSemester, useRemoveSemester, useClearSemester, useResetPlan } from '@/hooks/usePlans';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMyPlan, useAddCourse, useRemoveCourse, useMoveCourse, useAddSemester, useRemoveSemester, useClearSemester, useResetPlan, useSetCurrentSemester } from '@/hooks/usePlans';
 import { usePlannerExport } from '@/hooks/usePlannerExport';
 import { Download } from 'lucide-react';
 import { useGuestStore } from '@/stores/guestStore';
@@ -25,11 +25,13 @@ import {
   usePlannerFocusHold,
 } from '@/components/features/PlannerDialog';
 import { SemesterConfirmContext, getSemesterConfirmText, type SemesterConfirmRequest } from '@/components/features/SemesterColumn';
+import { CurrentSemesterPicker, createCurrentSemesterPickQueue, currentSemesterChoices, currentSemesterLabel } from '@/components/features/CurrentSemesterPicker';
+import { CurrentSemesterBanner } from '@/components/features/CurrentSemesterBanner';
 import { Button } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { DEFAULT_CURRICULUM_YEAR } from '@/lib/constants';
-import { parseCurrentSemester } from '@/lib/currentSemester';
-import type { Term, ICourse, RequirementCategory } from '@/types';
+import { courseStateOnAdd, guessCurrentSemester, parseCurrentSemester } from '@/lib/currentSemester';
+import type { ApiResponse, CurrentSemester, Term, ICourse, RequirementCategory } from '@/types';
 import { useToastStore } from '@/stores/toastStore';
 import { useGuestGraduationStore } from '@/stores/guestGraduationStore';
 import { graduationRequirementKeys, useGraduationRequirement } from '@/hooks/useGraduationRequirements';
@@ -90,6 +92,19 @@ const FOCUSABLE_SELECTOR =
 
 // 학기 추가 대화상자가 고를 수 있는 학년: 4학년 뒤(5·6학년). 1–4학년의 1·2학기는 처음부터 있다
 const ADDABLE_YEARS = Array.from({ length: MAX_YEAR - BASE_YEARS }, (_, i) => BASE_YEARS + 1 + i);
+
+/** 회원 정보 (프로필 화면과 같은 쿼리 ['user', 'me']) — 수강 중인 학기 배너의 추정에 입학년도를 쓴다 */
+async function fetchMyProfile(): Promise<{ enrollmentYear?: number }> {
+  const res = await fetch('/api/users/me');
+  const result: ApiResponse<{ enrollmentYear?: number }> = await res.json();
+  if (!result.success || !result.data) throw new Error(result.error || '사용자 정보를 불러올 수 없습니다.');
+  return result.data;
+}
+
+/** "4학년 2학기로" / "‘모든 학기 마침’으로" */
+function currentSemesterTarget(value: CurrentSemester) {
+  return value.kind === 'done' ? `‘${currentSemesterLabel(value)}’으로` : `${currentSemesterLabel(value)}로`;
+}
 
 // Helper to parse droppableId
 function parseSemesterId(droppableId: string): { year: number; term: Term } | null {
@@ -187,6 +202,7 @@ export default function PlannerPage() {
   const clearSemesterMutation = useClearSemester();
   const updateStatusMutation = useUpdateCourseStatus();
   const resetPlanMutation = useResetPlan();
+  const setCurrentSemesterMutation = useSetCurrentSemester();
 
   // Query client for cache access
   const queryClient = useQueryClient();
@@ -196,6 +212,70 @@ export default function PlannerPage() {
 
   // 학기 삭제 · 비우기 · 초기화를 확정한 뒤의 포커스: 결과가 activePlan 에 반영된 렌더(실패면 되돌린 렌더)에서 다시 고른다
   const beginFocusHold = usePlannerFocusHold(activePlan);
+
+  // ── 수강 중인 학기 ──
+  // 정해진 계획: 도구 줄(모바일은 맨 위 줄)의 드롭다운 · 학기 머리 표시 · 지난 학기 과목의 상태 칩.
+  // 정하지 않은 계획: 본문 맨 위 배너만 (드롭다운 값은 추정값에서 시작하고, '이대로 시작'을 눌러야 저장한다).
+  const savedCurrentSemester = parseCurrentSemester(activePlan?.currentSemester);
+  // 배너의 '이대로 시작'을 저장하는 동안: 배너를 그대로 두고 정해진 계획의 화면은 아직 그리지 않는다(실패하면 배너가 남는다)
+  const [startingCurrentSemester, setStartingCurrentSemester] = useState(false);
+  // 배너에서 고른 학기 (null 이면 추정값)
+  const [bannerPick, setBannerPick] = useState<CurrentSemester | null>(null);
+  const currentSemester = startingCurrentSemester ? null : savedCurrentSemester;
+  const showCurrentSemesterBanner = !!activePlan && (!savedCurrentSemester || startingCurrentSemester);
+  const guestEnrollmentYear = useGuestProfileStore((s) => s.enrollmentYear);
+  // 회원의 입학년도는 세션에 없다 — 배너가 필요할 때만 사용자 정보를 읽는다(읽기를 마친 뒤 배너를 그려 추정값이 바뀌어 보이지 않게)
+  const myProfileQuery = useQuery({
+    queryKey: ['user', 'me'],
+    queryFn: fetchMyProfile,
+    enabled: !isGuest && showCurrentSemesterBanner,
+    retry: false,
+  });
+  const enrollmentYearReady = isGuest || myProfileQuery.isSuccess || myProfileQuery.isError;
+  const currentSemesterLabelId = useId();
+
+  /**
+   * 수강 중인 학기 저장 (드롭다운 · 배너가 같이 쓴다). 화면은 훅이 먼저 바꾸고, 실패하면 훅이 되돌린다.
+   * 알림: 바꿨어요 / 정했어요 (+ 상태가 바뀐 과목 수), 실패하면 '저장되지 않음: …'. 저장에 성공하면 true.
+   */
+  const saveCurrentSemester = useCallback(
+    async (value: CurrentSemester, mode: 'change' | 'start') => {
+      if (!activePlan) return false;
+      try {
+        const result = await setCurrentSemesterMutation.mutateAsync({ planId: activePlan.id, value });
+        if (!result.unchanged) {
+          useToastStore.getState().addToast({
+            message: `수강 중인 학기를 ${currentSemesterTarget(value)} ${mode === 'start' ? '정했어요' : '바꿨어요'}`,
+            description: result.changed > 0 ? `${result.changed}과목의 상태가 바뀌었어요` : undefined,
+            type: 'success',
+            duration: 4000,
+          });
+        }
+        return true;
+      } catch (error) {
+        useToastStore.getState().addToast({
+          message: error instanceof Error ? `저장되지 않음: ${error.message}` : '수강 중인 학기가 저장되지 않았습니다. 다시 시도해주세요.',
+          type: 'warning',
+          duration: 5000,
+        });
+        return false;
+      }
+    },
+    [activePlan, setCurrentSemesterMutation]
+  );
+
+  // 드롭다운: 저장을 기다리는 동안 마지막으로 고른 값을 보이고(같은 값 거르기도 이 값과), 저장은 한 번에 하나씩 —
+  // 기다리는 동안 고른 마지막 값은 앞 저장이 끝난 뒤 보낸다. 저장이 모두 끝나면 스토어 값(실패면 되돌린 값)
+  const [pendingCurrentSemester, setPendingCurrentSemester] = useState<CurrentSemester | null>(null);
+  const [pickCurrentSemester] = useState(() => createCurrentSemesterPickQueue(setPendingCurrentSemester));
+  const shownCurrentSemester = currentSemester && (pendingCurrentSemester ?? currentSemester);
+
+  const handleStartCurrentSemester = async (value: CurrentSemester) => {
+    setStartingCurrentSemester(true);
+    const saved = await saveCurrentSemester(value, 'start');
+    setStartingCurrentSemester(false);
+    if (saved) setBannerPick(null);
+  };
 
   // Export hook
   const { exportAsPng, exportAsPdf, isExporting } = usePlannerExport({
@@ -292,8 +372,19 @@ export default function PlannerPage() {
       requirement,
       attribution
     );
+    // 넣은 과목이 요건에 더하는 학점: 정해진 계획이면 실제로 들어가는 상태(courseStateOnAdd)로, 아니면 예정으로 센다
+    // (이전 학점에 덮인 지난 학기의 이수 과목은 요건에 더해지지 않는다 — computeCurrentTotals 와 같은 규칙)
+    const addedStatus = courseStateOnAdd({ year, term: term as Term }, currentPlanState?.currentSemester)?.status ?? 'planned';
+    const addedTotals = computeCurrentTotals(
+      [{ year, term, courses: [{ id: courseId, ...course, status: addedStatus }] }],
+      requirement,
+      attribution
+    );
+    const baseTotals = computeCurrentTotals([], requirement, attribution);
+    const countedCredits =
+      addedTotals.totalEarned + addedTotals.totalPlanned - (baseTotals.totalEarned + baseTotals.totalPlanned);
     const delta = computeGraduationDelta(
-      { id: courseId, ...course, category: course.category as RequirementCategory | undefined },
+      { id: courseId, ...course, credits: countedCredits, category: course.category as RequirementCategory | undefined },
       requirement,
       currentTotals,
       attribution
@@ -570,7 +661,8 @@ export default function PlannerPage() {
       if (event.matches) return;
       const plan = usePlanStore.getState();
       if (!plan.activePlan?.semesters.some((s) => sameSlot(s, slot))) return;
-      const shown = plan.focusedSemester ?? mobileView ?? pickDefaultSlot(plan.activePlan.semesters);
+      const shown =
+        plan.focusedSemester ?? mobileView ?? pickDefaultSlot(plan.activePlan.semesters, parseCurrentSemester(plan.activePlan.currentSemester));
       if (sameSlot(shown, slot)) return;
       setMobileView(slot);
       // 선택해 둔 학기가 따로 있으면 그것이 보는 학기를 정하므로 함께 옮긴다
@@ -1059,7 +1151,13 @@ export default function PlannerPage() {
           status: newStatus,
         });
       } catch (error) {
+        // 화면은 훅이 요청 전 상태로 되돌린다
         Sentry.captureException(error);
+        useToastStore.getState().addToast({
+          message: error instanceof Error ? `저장되지 않음: ${error.message}` : '과목 상태가 저장되지 않았습니다. 다시 시도해주세요.',
+          type: 'warning',
+          duration: 5000,
+        });
       }
     },
     [activePlan, updateStatusMutation]
@@ -1138,7 +1236,7 @@ export default function PlannerPage() {
     const viewInPlan = !!mobileView && roadmapSemesters.some((s) => sameSlot(s, mobileView));
     const viewYearShown = !!mobileView && getDisplayYears(roadmapSemesters).includes(mobileView.year);
     if (!mobileView || (viewWasInPlan && !viewInPlan) || !viewYearShown) {
-      setMobileView(pickDefaultSlot(activePlan.semesters));
+      setMobileView(pickDefaultSlot(activePlan.semesters, currentSemester));
     }
   }
   // 모바일에서 보고 있는 학기: 선택된 학기 → 보는 칸 → (첫 렌더) 기본 칸.
@@ -1146,7 +1244,7 @@ export default function PlannerPage() {
   const focusedShown = !!focusedSemester && roadmapSemesters.some((s) => sameSlot(s, focusedSemester));
   const mobileSlot: SemesterSlot = focusedSemester && focusedShown
     ? { year: focusedSemester.year, term: focusedSemester.term }
-    : mobileView ?? pickDefaultSlot(roadmapSemesters);
+    : mobileView ?? pickDefaultSlot(roadmapSemesters, currentSemester);
 
   const handleMobileViewChange = (slot: SemesterSlot) => {
     setMobileView(slot);
@@ -1245,7 +1343,37 @@ export default function PlannerPage() {
     onDeleteSemester: handleDeleteSemester,
     onClearSemester: handleClearSemester,
     onStatusChange: handleStatusChange,
+    currentSemester,
   };
+
+  // 수강 중인 학기 드롭다운 (정해진 계획) — 데스크톱은 로드맵 도구 줄 오른쪽, 모바일은 학기 화면 위 한 줄(fill 면, 라벨 왼쪽 · 드롭다운 오른쪽)
+  const currentSemesterControl = (placement: 'toolbar' | 'mobile') => shownCurrentSemester && (
+    <div
+      data-export-ignore
+      className={cn(
+        'flex min-w-0 items-center gap-2',
+        placement === 'mobile' && 'justify-between rounded-[12px] bg-fill py-2 pr-2 pl-3'
+      )}
+    >
+      <span id={currentSemesterLabelId} className="text-[13px] leading-[18px] font-semibold whitespace-nowrap text-ink-2">
+        수강 중인 학기
+      </span>
+      <CurrentSemesterPicker
+        value={shownCurrentSemester}
+        choices={currentSemesterChoices(activePlan?.semesters ?? [], shownCurrentSemester)}
+        onChange={(value) => void pickCurrentSemester(value, (next) => saveCurrentSemester(next, 'change'))}
+        labelledBy={currentSemesterLabelId}
+      />
+    </div>
+  );
+
+  // 배너의 드롭다운 값: 고른 값 → 추정값 (계획의 과목 상태 · 입학년도 · 오늘)
+  const bannerValue =
+    bannerPick ??
+    guessCurrentSemester({
+      semesters: activePlan?.semesters ?? [],
+      enrollmentYear: isGuest ? guestEnrollmentYear : myProfileQuery.data?.enrollmentYear,
+    });
 
   return (
     // 학기 메뉴의 비우기·삭제 확인은 이 화면이 그린다 (SemesterConfirmContext)
@@ -1279,6 +1407,19 @@ export default function PlannerPage() {
           />
         </header>
 
+        {/* 수강 중인 학기를 아직 고르지 않은 계획: 본문 맨 위 배너 (회원은 입학년도를 읽은 뒤에 그린다) */}
+        {showCurrentSemesterBanner && enrollmentYearReady && (
+          <div data-export-ignore className={useDesktopLayout ? 'px-7 pt-[22px]' : 'px-4 pt-3'}>
+            <CurrentSemesterBanner
+              value={bannerValue}
+              choices={currentSemesterChoices(activePlan?.semesters ?? [], bannerValue)}
+              onChange={setBannerPick}
+              onStart={() => void handleStartCurrentSemester(bannerValue)}
+              starting={startingCurrentSemester}
+            />
+          </div>
+        )}
+
         {/* Drag and Drop Context */}
         {activePlan && (
           <DndContext
@@ -1299,6 +1440,7 @@ export default function PlannerPage() {
                   onFocusSemester={handleSemesterFocus}
                   onAddSlot={handleAddSlot}
                   onAddSemester={handleAddSemester}
+                  currentSemesterControl={currentSemesterControl('toolbar')}
                   emptyNotice={!hasCourses && (
                     <p data-export-ignore className="m-0 text-[14px] leading-5 text-ink-2">
                       학기를 선택하고 과목 옆 +를 누르거나, 과목을 학기로 끌어다 놓아 계획을 시작하세요.
@@ -1326,6 +1468,7 @@ export default function PlannerPage() {
               </div>
             ) : (
               <>
+                {currentSemester && <div className="px-4 pt-3">{currentSemesterControl('mobile')}</div>}
                 {mobileShowAll ? (
                   <MobileAllSemesters
                     ref={semesterGridRef}

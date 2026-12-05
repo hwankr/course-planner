@@ -30,7 +30,7 @@ export function getCategoryBreakdown(courses: MetaCourse[]) {
     .map((cat) => ({ key: cat, label: CATEGORY_SHORT_LABELS[cat], credits: counts[cat] }));
 }
 
-/** 학기 진행 상태 — 재수강은 따로 센다. 나머지가 모두 이수면 상태를 붙이지 않는다. */
+/** 학기 진행 상태 — 미이수는 따로 센다. 나머지가 모두 이수면 상태를 붙이지 않는다. */
 export function getSemesterStatus(courses: MetaCourse[]) {
   const failed = courses.filter((c) => c.status === 'failed').length;
   const rest = courses.filter((c) => c.status !== 'failed');
@@ -46,7 +46,7 @@ export function getSemesterStatus(courses: MetaCourse[]) {
  */
 export const SEMESTER_META_WRAP_CLASS = 'block text-[12px] leading-4 md:ml-1 md:inline md:text-[13px] md:leading-5';
 
-/** 학기 메타 (13/500 Ink2): "9학점 · 예정 · 재수강 1 · 전핵 3 · 교선 3" */
+/** 학기 메타 (13/500 Ink2): "9학점 · 예정 · 미이수 1 · 전핵 3 · 교선 3" — 학점에는 미이수 과목을 넣지 않는다 */
 export function SemesterMeta({
   courses,
   showStatus = true,
@@ -59,9 +59,9 @@ export function SemesterMeta({
   extra?: string;
   className?: string;
 }) {
-  const total = courses.reduce((sum, c) => sum + c.credits, 0);
+  const total = courses.reduce((sum, c) => sum + (c.status === 'failed' ? 0 : c.credits), 0);
   const { progress, failed } = showStatus ? getSemesterStatus(courses) : { progress: null, failed: 0 };
-  const breakdown = getCategoryBreakdown(courses);
+  const breakdown = getCategoryBreakdown(courses.filter((c) => c.status !== 'failed'));
 
   return (
     <span className={cn('text-[13px] font-medium text-ink-2 tabular-nums', className)}>
@@ -71,7 +71,7 @@ export function SemesterMeta({
       {failed > 0 && (
         <>
           {' · '}
-          <span className="font-semibold text-negative-strong">재수강 {failed}</span>
+          <span className="font-semibold text-negative-strong">미이수 {failed}</span>
         </>
       )}
       {breakdown.length > 0 && <> · {breakdown.map((c) => `${c.label} ${c.credits}`).join(' · ')}</>}

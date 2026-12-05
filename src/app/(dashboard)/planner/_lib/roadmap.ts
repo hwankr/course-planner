@@ -1,4 +1,4 @@
-import type { Term } from '@/types';
+import type { CurrentSemester, Term } from '@/types';
 
 // 수강 계획 로드맵(Main · Mobile v2)에서 학년·학기 칸을 계산하는 순수 함수들.
 
@@ -94,12 +94,15 @@ export function getDisplayYears(semesters: readonly SemesterSlot[]) {
   return Array.from(new Set([...Array.from({ length: BASE_YEARS }, (_, i) => i + 1), ...extra])).sort((a, b) => a - b);
 }
 
-/** 학기 상태 한 단어 (디자인 stateOf): 이수 · 수강중 · 재수강 있음 · 예정, 과목이 없으면 null */
+/**
+ * 학기 상태 한 단어 (디자인 stateOf): 이수 · 수강중 · 미이수 있음 · 예정, 과목이 없으면 null.
+ * 수강 중인 학기를 정하지 않은 계획에서만 쓴다 (정한 계획은 학기 머리의 이수 / 수강중 / 예정 표시가 대신한다).
+ */
 export function getSemesterState(courses: Array<{ status: CourseStatus }>) {
   if (courses.length === 0) return null;
   if (courses.every((c) => c.status === 'completed')) return '이수';
   if (courses.some((c) => c.status === 'enrolled')) return '수강중';
-  if (courses.some((c) => c.status === 'failed')) return '재수강 있음';
+  if (courses.some((c) => c.status === 'failed')) return '미이수 있음';
   return '예정';
 }
 
@@ -108,12 +111,20 @@ export function yearHasCourses(semesters: readonly RoadmapSemester[]) {
   return semesters.some((s) => s.courses.length > 0);
 }
 
-/** 학년 머리줄 메타: "24학점 · 수강중 15 · 예정 9" / "21학점 · 모두 이수" / 과목이 하나도 없으면 "아직 계획 없음" */
+/** 미이수가 아닌 과목의 학점 합 — 미이수 과목의 학점은 학기 · 학년 학점에 넣지 않는다 */
+export function sumEarnableCredits(courses: Array<{ credits: number; status: CourseStatus }>) {
+  return sumCredits(courses.filter((c) => c.status !== 'failed'));
+}
+
+/**
+ * 학년 머리줄 메타: "24학점 · 수강중 15 · 예정 9" / "21학점 · 모두 이수" / "19학점 · 수강중 10 · 미이수 1과목" /
+ * 과목이 하나도 없으면 "아직 계획 없음". 학점에는 미이수 과목을 넣지 않는다.
+ */
 export function getYearMeta(semesters: RoadmapSemester[]) {
   const courses = semesters.flatMap((s) => s.courses);
   if (courses.length === 0) return '아직 계획 없음';
   const sum = (status: CourseStatus) => sumCredits(courses.filter((c) => c.status === status));
-  const parts = [`${sumCredits(courses)}학점`];
+  const parts = [`${sumEarnableCredits(courses)}학점`];
   if (courses.every((c) => c.status === 'completed')) {
     parts.push('모두 이수');
   } else {
@@ -122,16 +133,20 @@ export function getYearMeta(semesters: RoadmapSemester[]) {
     const failed = courses.filter((c) => c.status === 'failed').length;
     if (enrolled) parts.push(`수강중 ${enrolled}`);
     if (planned) parts.push(`예정 ${planned}`);
-    if (failed) parts.push(`재수강 ${failed}과목`);
+    if (failed) parts.push(`미이수 ${failed}과목`);
   }
   return parts.join(' · ');
 }
 
 /**
- * 모바일에서 처음 보여줄 학기: 수강중 과목이 있는 마지막 학기 → 예정 과목이 있는 첫 학기 →
- * 과목이 있는 마지막 학기 → 1학년 1학기. (빈 학기는 고르지 않는다 — 빈 계획이면 1학년 1학기)
+ * 모바일에서 처음 보여줄 학기: 수강 중인 학기(화면에 있는 학기 — 기본 학기이거나 계획에 있을 때) →
+ * 수강중 과목이 있는 마지막 학기 → 예정 과목이 있는 첫 학기 → 과목이 있는 마지막 학기 → 1학년 1학기.
+ * (빈 학기는 수강 중인 학기가 아니면 고르지 않는다 — 빈 계획이면 1학년 1학기)
  */
-export function pickDefaultSlot(semesters: readonly RoadmapSemester[]): SemesterSlot {
+export function pickDefaultSlot(semesters: readonly RoadmapSemester[], current?: CurrentSemester | null): SemesterSlot {
+  if (current?.kind === 'semester' && (isBaseSlot(current) || semesters.some((s) => sameSlot(s, current)))) {
+    return pick(current);
+  }
   const sorted = [...semesters].sort((a, b) => slotIndex(a) - slotIndex(b));
   const enrolled = sorted.filter((s) => s.courses.some((c) => c.status === 'enrolled'));
   if (enrolled.length > 0) return pick(enrolled[enrolled.length - 1]);

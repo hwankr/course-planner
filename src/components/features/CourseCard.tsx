@@ -13,6 +13,7 @@ import {
   useTooltip,
 } from '@/components/ui';
 import { cn } from '@/lib/utils';
+import { CourseStatusMenu } from './CourseStatusMenu';
 
 type CourseStatus = 'planned' | 'enrolled' | 'completed' | 'failed';
 
@@ -28,7 +29,13 @@ interface CourseCardProps {
   };
   index?: number;        // Optional: only needed in SemesterColumn
   onRemove?: () => void; // Optional: only shown in SemesterColumn
-  onStatusChange?: (courseId: string, newStatus: CourseStatus) => void; // Optional: for status updates
+  /** 지난 학기 과목의 이수 ↔ 미이수 변경 — statusEditable 일 때만 쓴다 */
+  onStatusChange?: (courseId: string, newStatus: CourseStatus) => void;
+  /**
+   * 상태 칩(이수 / 미이수 ▾)을 보인다 — 수강 중인 학기가 정해진 계획의 지난 학기 과목.
+   * 그 밖(지금 · 앞 학기, 정하지 않은 계획, 읽기 전용)에는 상태 글리프만 보인다.
+   */
+  statusEditable?: boolean;
   isDragDisabled?: boolean; // Optional: for catalog items already in plan
   compact?: boolean;     // Kept for call-site compatibility
   departmentLabel?: string;  // e.g. "복수전공", "부전공"
@@ -50,26 +57,22 @@ interface CourseCardProps {
   className?: string;
 }
 
-/** 상태 순환: 이수 → 예정, 그 밖(예정·수강중·재수강) → 이수 */
-export function getNextStatus(current: CourseStatus): CourseStatus {
-  return current === 'completed' ? 'planned' : 'completed';
-}
-
 /**
- * 상태별 모양 (Main·Mobile dress): 흰 블록에 테두리가 상태를, 작은 점이 이수구분을 말한다.
- * 이수 1px Control · 수강중 1.5px Accent · 재수강 1px Negative · 예정 1px 점선 Control(이름은 Ink 2).
+ * 상태별 모양 (Main·Mobile dress): 면 · 테두리가 상태를, 작은 점이 이수구분을 말한다.
+ * 이수 Fill 면 + 1px Line strong · 수강중 1.5px Accent · 미이수 1px Negative · 예정 1px 점선 Control(이름은 Ink 2).
+ * box 에 면(bg)까지 들어 있다 — 범례(로드맵 · 도움말)도 이 클래스로 같은 모양을 그린다.
  */
 export const COURSE_STATE_CLASS: Record<CourseStatus, { box: string; name: string; status: string }> = {
-  completed: { box: 'border border-control', name: 'text-ink', status: 'text-ink' },
-  enrolled: { box: 'border-[1.5px] border-accent', name: 'text-ink', status: 'text-accent' },
-  failed: { box: 'border border-negative', name: 'text-ink', status: 'text-negative-strong' },
-  planned: { box: 'border border-dashed border-control', name: 'text-ink-2', status: 'text-ink-2' },
+  completed: { box: 'border border-line-strong bg-fill', name: 'text-ink', status: 'text-ink-2' },
+  enrolled: { box: 'border-[1.5px] border-accent bg-surface', name: 'text-ink', status: 'text-accent' },
+  failed: { box: 'border border-negative bg-surface', name: 'text-ink', status: 'text-negative-strong' },
+  planned: { box: 'border border-dashed border-control bg-surface', name: 'text-ink-2', status: 'text-ink-2' },
 };
 
 /**
  * 과목 블록 / 과목 행.
- * 블록(또는 행)을 누르면 상태가 바뀐다(이수 ↔ 예정). 빼기(✕)는 마우스를 올리거나 포커스했을 때 보이고,
- * 마우스가 없는 기기에서는 늘 보인다.
+ * 블록을 눌러도 상태는 바뀌지 않는다. 지난 학기 과목만 상태 칩(statusEditable)으로 이수 ↔ 미이수를 고른다.
+ * 빼기(✕)는 마우스를 올리거나 포커스했을 때 보이고, 마우스가 없는 기기에서는 늘 보인다.
  * 이름은 한 줄에서 …으로 줄이고, 전체 이름과 이수구분 · 코드 · 학점 · 상태는 말풍선으로 보인다
  * (마우스를 올려 두면 · 키보드 포커스 · 터치 길게 누르기 — 길게 누르기는 끌기를 켜는 SemesterColumn 이 showTooltip 으로 알려 준다).
  * 끌기가 진행 중인 동안에는 SemesterColumn 이 tooltipDisabled 로 다른 과목의 말풍선을 끈다.
@@ -78,6 +81,7 @@ export function CourseCard({
   course,
   onRemove,
   onStatusChange,
+  statusEditable = false,
   isDragDisabled,
   departmentLabel,
   variant,
@@ -94,16 +98,14 @@ export function CourseCard({
   const categoryName = CATEGORY_NAMES[category];
   const look = COURSE_STATE_CLASS[status];
   const kind = variant ?? (size === 'tall' ? 'row' : 'block');
-  const next = getNextStatus(status);
-  const interactive = !!onStatusChange && !!courseId && !floating;
   const showRemove = !!onRemove && !isDragDisabled && !floating;
+  // 상태 칩: 지난 학기 과목(이수 · 미이수)만. 떠 있는 끌기 그림 · 내보내기 캡처에는 글리프만
+  const pastStatus = status === 'completed' || status === 'failed' ? status : null;
+  const showStatusMenu = statusEditable && !!onStatusChange && !!courseId && !floating && !exporting && !!pastStatus;
 
-  const handleToggle = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (onStatusChange && courseId) onStatusChange(courseId, next);
-  };
-
-  const ariaLabel = `${course.name}, ${categoryName}, ${course.credits}학점, 현재 ${STATUS_LABELS[status]}. 누르면 ${STATUS_LABELS[next]}(으)로 바뀝니다`;
+  const groupLabel = [course.name, categoryName, `${course.credits}학점`, course.status && STATUS_LABELS[status]]
+    .filter(Boolean)
+    .join(', ');
   // 말풍선: 첫 줄 전체 이름, 둘째 줄 이수구분 · 코드 · 학과 라벨 · 학점 · 상태 (예전 title 의 나머지 정보)
   const tooltipDetail = [categoryName, course.code, departmentLabel, `${course.credits}학점`, STATUS_LABELS[status]]
     .filter(Boolean)
@@ -134,6 +136,15 @@ export function CourseCard({
     </button>
   );
 
+  const statusMenu = showStatusMenu && pastStatus && (
+    <CourseStatusMenu
+      courseName={course.name}
+      status={pastStatus}
+      onSelect={(next) => onStatusChange?.(courseId, next)}
+      variant={kind}
+    />
+  );
+
   const codeCaption = (
     <span className="inline-flex shrink-0 items-center gap-[5px] whitespace-nowrap">
       <CategoryDot category={category} />
@@ -156,33 +167,36 @@ export function CourseCard({
         >
           {course.name}
         </span>
-        <span className="flex items-center justify-between gap-1 text-[12px] leading-[14px] font-medium text-ink-2">
-          <span className="inline-flex min-w-0 items-center gap-1 whitespace-nowrap">
-            {codeCaption}· {course.credits}
+        {/* 둘째 줄은 폭 질의 상자(@container/meta) — 상태 칩이 이 폭으로 '미이수' 글자를 보일지 정한다.
+            칩은 줄지 않고, 자리가 모자라면 이수구분 · 학점 쪽이 …으로 줄어 칩과 겹치지 않는다 */}
+        <span className="@container/meta flex items-center justify-between gap-1 text-[12px] leading-[14px] font-medium text-ink-2">
+          <span className="inline-flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap">
+            {codeCaption}
+            <span className="truncate">· {course.credits}</span>
           </span>
-          <StatusGlyph status={status} className={cn('h-3 w-3', look.status)} />
+          {statusMenu || <StatusGlyph status={status} className={cn('h-3 w-3', look.status)} />}
         </span>
       </>
-    );
-    const boxClass = cn(
-      'flex w-full flex-col justify-between gap-[3px] rounded-[8px] bg-surface px-1.5 pt-1.5 pb-[5px] text-left',
-      exporting ? 'min-h-12' : 'h-12',
-      look.box
     );
 
     return (
       <div
         ref={anchorRef}
         {...triggerProps}
+        role="group"
+        aria-label={groupLabel}
         className={cn('group/course relative min-w-0', floating && 'h-full', className)}
       >
-        {interactive ? (
-          <button type="button" onClick={handleToggle} aria-label={ariaLabel} className={cn(boxClass, 'cursor-pointer hover:bg-fill')}>
-            {body}
-          </button>
-        ) : (
-          <div className={cn(boxClass, floating && 'cursor-grabbing shadow-float')}>{body}</div>
-        )}
+        <div
+          className={cn(
+            'flex w-full flex-col justify-between gap-[3px] rounded-[8px] px-1.5 pt-1.5 pb-[5px] text-left',
+            exporting ? 'min-h-12' : 'h-12',
+            look.box,
+            floating && 'cursor-grabbing shadow-float'
+          )}
+        >
+          {body}
+        </div>
         {removeButton}
         {tooltip}
       </div>
@@ -201,39 +215,37 @@ export function CourseCard({
           </span>
         </span>
       </span>
-      {course.status && (
-        <span className={cn('inline-flex shrink-0 items-center gap-1 text-[13px] font-semibold whitespace-nowrap', look.status)}>
-          <StatusGlyph status={status} className="h-[13px] w-[13px]" />
-          {STATUS_LABELS[status]}
-        </span>
-      )}
+      {statusMenu ||
+        (course.status && (
+          <span className={cn('inline-flex shrink-0 items-center gap-1 text-[13px] font-semibold whitespace-nowrap', look.status)}>
+            <StatusGlyph status={status} className="h-[13px] w-[13px]" />
+            {STATUS_LABELS[status]}
+          </span>
+        ))}
     </>
   );
-  const rowInner = 'flex min-h-[54px] min-w-0 flex-1 items-center gap-2.5 py-2 pl-3 text-left';
 
   return (
     <div
       ref={anchorRef}
       {...triggerProps}
+      role="group"
+      aria-label={groupLabel}
       className={cn(
-        'group/course flex min-h-14 min-w-0 items-stretch rounded-[10px] bg-surface',
+        'group/course flex min-h-14 min-w-0 items-stretch rounded-[10px]',
         look.box,
         floating && 'h-full cursor-grabbing shadow-float',
         className
       )}
     >
-      {interactive ? (
-        <button
-          type="button"
-          onClick={handleToggle}
-          aria-label={ariaLabel}
-          className={cn(rowInner, 'cursor-pointer rounded-[9px] hover:bg-fill', showRemove ? 'pr-1' : 'pr-3')}
-        >
-          {rowBody}
-        </button>
-      ) : (
-        <div className={cn(rowInner, 'pr-3')}>{rowBody}</div>
-      )}
+      <div
+        className={cn(
+          'flex min-h-[54px] min-w-0 flex-1 items-center gap-2.5 py-2 pl-3 text-left',
+          showRemove ? 'pr-1' : statusMenu ? 'pr-1.5' : 'pr-3'
+        )}
+      >
+        {rowBody}
+      </div>
       {removeButton}
       {tooltip}
     </div>
