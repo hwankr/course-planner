@@ -28,6 +28,7 @@ import { SemesterConfirmContext, getSemesterConfirmText, type SemesterConfirmReq
 import { Button } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { DEFAULT_CURRICULUM_YEAR } from '@/lib/constants';
+import { parseCurrentSemester } from '@/lib/currentSemester';
 import type { Term, ICourse, RequirementCategory } from '@/types';
 import { useToastStore } from '@/stores/toastStore';
 import { useGuestGraduationStore } from '@/stores/guestGraduationStore';
@@ -391,9 +392,11 @@ export default function PlannerPage() {
               category: (pc.category || course.category || categoryMap.get(courseId)) as 'major_required' | 'major_compulsory' | 'major_elective' | 'general_required' | 'general_elective' | 'free_elective' | 'teaching' | undefined,
               departmentId: pc.departmentId?.toString() ?? (typeof course.department === 'string' ? course.department : course.department?._id?.toString()),
               status: pc.status,
+              ...(pc.noCredit === true ? { noCredit: true } : {}),
             };
           }),
         })),
+        currentSemester: parseCurrentSemester(myPlan.currentSemester),
       };
       setActivePlan(storePlan);
     }
@@ -406,10 +409,10 @@ export default function PlannerPage() {
       const guestPlan = JSON.parse(guestActivePlanJson);
       setActivePlan({
         id: guestPlan.id,
-        semesters: guestPlan.semesters.map((sem: { year: number; term: string; courses: Array<{ id: string; code: string; name: string; credits: number; category?: string; departmentId?: string; status: string }> }) => ({
+        semesters: guestPlan.semesters.map((sem: { year: number; term: string; courses: Array<{ id: string; code: string; name: string; credits: number; category?: string; departmentId?: string; status: string; noCredit?: boolean }> }) => ({
           year: sem.year,
           term: sem.term,
-          courses: sem.courses.map((c: { id: string; code: string; name: string; credits: number; category?: string; departmentId?: string; status: string }) => ({
+          courses: sem.courses.map((c: { id: string; code: string; name: string; credits: number; category?: string; departmentId?: string; status: string; noCredit?: boolean }) => ({
             id: c.id,
             code: c.code,
             name: c.name,
@@ -417,8 +420,10 @@ export default function PlannerPage() {
             category: c.category,
             departmentId: c.departmentId,
             status: c.status,
+            ...(c.noCredit === true ? { noCredit: true } : {}),
           })),
         })),
+        currentSemester: parseCurrentSemester(guestPlan.currentSemester),
       });
     } else {
       setActivePlan(null);

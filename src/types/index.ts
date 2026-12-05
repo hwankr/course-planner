@@ -99,12 +99,21 @@ export interface CourseFilter {
 /** 수강계획 학기 (1학기=spring, 2학기=fall). 정규 학기만 지원. */
 export type Term = 'spring' | 'fall';
 
+/**
+ * 수강 중인 학기. 그 앞 학기 과목은 이수, 그 학기는 수강중, 뒤 학기는 예정이다.
+ * year = 학년(1–6), term = 'spring'(1학기) | 'fall'(2학기). 'done' = 모든 학기 마침(모든 학기가 이수).
+ */
+export type CurrentSemester =
+  | { kind: 'semester'; year: number; term: Term }
+  | { kind: 'done' };
+
 export interface PlannedCourse {
   course: Types.ObjectId;
   status: 'planned' | 'enrolled' | 'completed' | 'failed';
   grade?: string;
   category?: RequirementCategory; // Stored from DepartmentCurriculum
   departmentId?: string; // Selected curriculum department; absent on legacy plans
+  noCredit?: boolean; // 미이수 표시. true 일 때만 저장한다(false 는 저장하지 않고 지운다)
 }
 
 export interface SemesterPlan {
@@ -118,6 +127,7 @@ export interface IPlan {
   user: Types.ObjectId;
   name?: string;
   semesters: SemesterPlan[];
+  currentSemester?: CurrentSemester | null; // 없음·null = 아직 고르지 않음
   createdAt: Date;
   updatedAt: Date;
 }

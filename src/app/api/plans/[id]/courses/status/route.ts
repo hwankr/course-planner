@@ -9,6 +9,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth/options';
 import { planService } from '@/services';
+import { PlanInputError } from '@/services/plan.service';
 import { z } from 'zod';
 import { isValidObjectId, invalidIdResponse } from '@/lib/validation';
 import * as Sentry from '@sentry/nextjs';
@@ -74,6 +75,10 @@ export async function PATCH(request: Request, { params }: RouteParams) {
       message: '과목 상태가 업데이트되었습니다.',
     });
   } catch (error) {
+    // 수강 중인 학기가 정해진 계획에서 규칙 밖의 상태 변경 (지난 학기 과목의 이수 ↔ 미이수만 받는다)
+    if (error instanceof PlanInputError) {
+      return NextResponse.json({ success: false, error: error.message }, { status: 400 });
+    }
     if (error instanceof z.ZodError) {
       return NextResponse.json(
         { success: false, error: error.issues[0].message },

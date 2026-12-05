@@ -4,7 +4,17 @@
  */
 
 import { create } from 'zustand';
-import type { Term } from '@/types';
+import type { CurrentSemester, Term } from '@/types';
+import {
+  applyCurrentSemester,
+  courseStateOnAdd,
+  courseStateOnMove,
+  courseStateOnStatusChange,
+  parseCurrentSemester,
+  recomputeCourseState,
+  semesterPosition,
+  withCourseState,
+} from '@/lib/currentSemester';
 
 interface PlannedCourse {
   id: string;
@@ -14,6 +24,8 @@ interface PlannedCourse {
   category?: 'major_required' | 'major_compulsory' | 'major_elective' | 'general_required' | 'general_elective' | 'free_elective' | 'teaching';
   departmentId?: string;
   status: 'planned' | 'enrolled' | 'completed' | 'failed';
+  /** 미이수 표시 (true 일 때만 둔다) */
+  noCredit?: boolean;
 }
 
 interface Semester {
@@ -25,6 +37,16 @@ interface Semester {
 interface Plan {
   id: string;
   semesters: Semester[];
+  /** 수강 중인 학기. 없음·null = 아직 고르지 않음 (지금처럼 동작) */
+  currentSemester?: CurrentSemester | null;
+}
+
+/** 수강 중인 학기 저장이 실패했을 때 되돌릴 요청 전 상태 (snapshotCurrentSemester 가 만든다) */
+export interface CurrentSemesterSnapshot {
+  planId: string;
+  currentSemester: CurrentSemester | null;
+  /** 과목 ID → 요청 전 학기와 상태 */
+  courses: Record<string, { year: number; term: Term; status: PlannedCourse['status']; noCredit: boolean }>;
 }
 
 interface PlanState {
@@ -57,12 +79,33 @@ interface PlanState {
     destTerm: Term,
     courseId: string
   ) => void;
+  /**
+   * 과목별 상태 변경. 수강 중인 학기가 정해진 계획에서는 지난 학기 과목의 이수 ↔ 미이수만 받고
+   * 그 밖의 요청은 무시한다(서버도 거절한다). noCredit 은 'failed' 일 때만 true 로 맞춘다.
+   */
   updateCourseStatus: (
     year: number,
     term: Term,
     courseId: string,
     status: 'planned' | 'enrolled' | 'completed' | 'failed'
   ) => void;
+  /**
+   * 상태 변경 저장 실패 — 과목의 status · noCredit 을 요청 전 값으로 돌린다.
+   * 정해진 계획에서는 그 과목이 아직 요청한 학기(year, term)에 있을 때만 돌린다(그 사이 옮겼으면 옮긴 자리의 규칙을 따른다).
+   */
+  restoreCourseStatus: (
+    year: number,
+    term: Term,
+    courseId: string,
+    previous: { status: PlannedCourse['status']; noCredit?: boolean }
+  ) => void;
+
+  /** 수강 중인 학기를 바꾸고 모든 과목의 상태를 규칙대로 다시 계산한다. 돌려주는 값 = 상태가 바뀐 과목 수 */
+  setCurrentSemester: (value: CurrentSemester) => number;
+  /** 수강 중인 학기를 바꾸기 전 상태를 적어 둔다 (저장 실패 때 restoreCurrentSemester 에 넘긴다) */
+  snapshotCurrentSemester: () => CurrentSemesterSnapshot | null;
+  /** 수강 중인 학기 저장 실패 — 요청 전 값과 과목 상태로 돌린다. 그 사이 다른 조작(과목 추가 등)은 덮지 않는다 */
+  restoreCurrentSemester: (snapshot: CurrentSemesterSnapshot) => void;
 
   // 저장 실패 되돌리기: 낙관적 갱신(addCourseToSemester · moveCourse) 전의 화면으로 돌린다.
   // 그 사이 다른 조작이 바꾼 것(이미 되돌린 과목, 다른 과목이 들어간 학기)은 덮지 않는다.
@@ -91,6 +134,9 @@ interface PlanState {
 const isSlot = (semester: Semester, year: number, term: Term) => semester.year === year && semester.term === term;
 const bySemesterOrder = (a: Semester, b: Semester) =>
   a.year - b.year || (a.term === b.term ? 0 : a.term === 'spring' ? -1 : 1);
+
+// 옮기기 전 과목의 상태 — 이동 저장이 실패하면 revertMoveCourse 가 이 값으로 돌린다 (화면을 다시 그릴 일이 없어 스토어 밖에 둔다)
+const statusBeforeMove = new Map<string, { status: PlannedCourse['status']; noCredit: boolean }>();
 
 export const usePlanStore = create<PlanState>((set, get) => ({
   activePlan: null,
@@ -133,7 +179,10 @@ export const usePlanStore = create<PlanState>((set, get) => ({
       });
     }
 
-    semester.courses.push(course);
+    // 수강 중인 학기가 정해진 계획이면 넘겨받은 상태와 관계없이 넣는 학기의 위치로 정한다.
+    // (저장 실패로 뺀 과목을 다시 넣는 되돌림은 과목의 미이수 표시를 지킨다)
+    const addState = courseStateOnAdd({ year, term }, activePlan.currentSemester, course.noCredit === true);
+    semester.courses.push(addState ? withCourseState(course, addState) : course);
     set({ activePlan: updatedPlan });
   },
 
@@ -184,7 +233,13 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     );
     if (courseIndex === -1) return;
 
-    const [course] = sourceSemester.courses.splice(courseIndex, 1);
+    const [moved] = sourceSemester.courses.splice(courseIndex, 1);
+    statusBeforeMove.set(courseId, { status: moved.status, noCredit: moved.noCredit === true });
+    // 수강 중인 학기가 정해진 계획이면 도착 학기의 위치로 상태를 정하고 미이수 표시를 지운다.
+    // 아직 고르지 않은 계획이면 상태는 그대로 두고 남아 있는 미이수 표시만 지운다. 같은 학기 안이면 그대로.
+    const sameSlot = isSlot(sourceSemester, destYear, destTerm);
+    const moveState = sameSlot ? null : courseStateOnMove({ year: destYear, term: destTerm }, activePlan.currentSemester);
+    const course = sameSlot ? moved : withCourseState(moved, moveState ?? { status: moved.status, noCredit: false });
 
     // Find or create destination semester
     let destSemester = updatedPlan.semesters.find(
@@ -217,8 +272,95 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     const course = semester.courses.find((c) => c.id === courseId);
     if (!course) return;
 
-    course.status = status;
+    const change = courseStateOnStatusChange({ year, term }, activePlan.currentSemester, course, status);
+    if (!change.ok) return;
+
+    const updated = withCourseState(course, change.state);
+    if (updated === course) return;
+    semester.courses = semester.courses.map((c) => (c === course ? updated : c));
     set({ activePlan: updatedPlan });
+  },
+
+  restoreCourseStatus: (year, term, courseId, previous) => {
+    const { activePlan } = get();
+    if (!activePlan) return;
+
+    const decided = parseCurrentSemester(activePlan.currentSemester);
+    // 아직 고르지 않은 계획: 과목이 어디에 있든 요청 전 상태로 (예전과 같다)
+    // 정해진 계획: 과목이 요청한 학기에 그대로 있을 때만, 지금 위치의 규칙으로 요청 전 미이수 표시를 되살린다
+    const semester = activePlan.semesters.find((s) =>
+      decided ? isSlot(s, year, term) && s.courses.some((c) => c.id === courseId) : s.courses.some((c) => c.id === courseId)
+    );
+    const course = semester?.courses.find((c) => c.id === courseId);
+    if (!semester || !course) return;
+
+    const position = semesterPosition(semester, decided);
+    // 아직 고르지 않은 계획은 미이수 표시를 두지 않는다 — 요청 전 상태만 돌린다 (그 사이 처음 고르기가 실패해
+    // 고르지 않은 계획으로 돌아왔어도 정해진 동안 적은 표시를 되살리지 않는다)
+    const state = position
+      ? recomputeCourseState({ status: previous.status, noCredit: previous.noCredit === true }, position)
+      : { status: previous.status, noCredit: false };
+    const updated = withCourseState(course, state);
+    if (updated === course) return;
+
+    set({
+      activePlan: {
+        ...activePlan,
+        semesters: activePlan.semesters.map((s) =>
+          s === semester ? { ...s, courses: s.courses.map((c) => (c === course ? updated : c)) } : s
+        ),
+      },
+    });
+  },
+
+  setCurrentSemester: (value) => {
+    const { activePlan } = get();
+    const next = parseCurrentSemester(value);
+    if (!activePlan || !next) return 0;
+
+    const { semesters, changed } = applyCurrentSemester(activePlan.semesters, next, activePlan.currentSemester);
+    set({ activePlan: { ...activePlan, currentSemester: next, semesters } });
+    return changed;
+  },
+
+  snapshotCurrentSemester: () => {
+    const { activePlan } = get();
+    if (!activePlan) return null;
+    const courses: CurrentSemesterSnapshot['courses'] = {};
+    for (const semester of activePlan.semesters) {
+      for (const course of semester.courses) {
+        courses[course.id] = { year: semester.year, term: semester.term, status: course.status, noCredit: course.noCredit === true };
+      }
+    }
+    return { planId: activePlan.id, currentSemester: parseCurrentSemester(activePlan.currentSemester), courses };
+  },
+
+  restoreCurrentSemester: (snapshot) => {
+    const { activePlan } = get();
+    if (!activePlan || activePlan.id !== snapshot.planId) return;
+
+    const previous = snapshot.currentSemester;
+    let semesters: Semester[];
+    if (previous) {
+      // 정해져 있던 값으로 다시 계산한다 — 다시 계산은 왕복해도 상태가 같으므로 요청 전 상태가 돌아오고,
+      // 그 사이 넣거나 옮긴 과목은 예전 값의 규칙을 따른다
+      semesters = applyCurrentSemester(activePlan.semesters, previous, activePlan.currentSemester ?? previous).semesters;
+    } else {
+      // 처음 고르기가 실패: 요청 전 상태를 적어 둔 과목 중 같은 학기에 그대로 있는 과목을 그 상태로 돌린다.
+      // 고르지 않은 계획으로 돌아가므로 어느 과목에도 미이수 표시를 남기지 않는다
+      semesters = activePlan.semesters.map((semester) => {
+        let touched = false;
+        const courses = semester.courses.map((course) => {
+          const before = snapshot.courses[course.id];
+          const restored = before && isSlot(semester, before.year, before.term);
+          const updated = withCourseState(course, { status: restored ? before.status : course.status, noCredit: false });
+          if (updated !== course) touched = true;
+          return updated;
+        });
+        return touched ? { ...semester, courses } : semester;
+      });
+    }
+    set({ activePlan: { ...activePlan, currentSemester: previous, semesters } });
   },
 
   revertAddCourse: (year, term, courseId, createdSemester) => {
@@ -250,7 +392,7 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     if (!destSemester) return;
 
     // 도착 학기에 아직 있는 과목만 돌려놓는다 (이미 되돌렸거나 다른 곳으로 옮긴 과목은 건드리지 않는다)
-    const course = destSemester.courses.find((c) => c.id === courseId);
+    let course = destSemester.courses.find((c) => c.id === courseId);
     const destCourses = destSemester.courses.filter((c) => c.id !== courseId);
     // 이 이동이 새로 만든 도착 학기는 비었으면 없앤다 — 그 사이 다른 과목이 들어간 학기는 남긴다
     const dropDest = createdDestSemester && destCourses.length === 0;
@@ -261,6 +403,16 @@ export const usePlanStore = create<PlanState>((set, get) => ({
       : activePlan.semesters.map((s) => (s === destSemester ? { ...s, courses: destCourses } : s));
 
     if (course) {
+      // 수강 중인 학기가 정해진 계획이면 옮기며 바뀐 상태를 옮기기 전 값(미이수 표시 포함)으로 돌린다.
+      // 아직 고르지 않은 계획은 옮겨도 상태가 그대로라 상태는 두고 미이수 표시만 지운다(같은 학기 안이면 그대로).
+      const sourcePosition = semesterPosition({ year: sourceYear, term: sourceTerm }, activePlan.currentSemester);
+      const before = statusBeforeMove.get(courseId);
+      statusBeforeMove.delete(courseId);
+      if (sourcePosition) {
+        course = withCourseState(course, recomputeCourseState(before ?? course, sourcePosition));
+      } else if (sourceYear !== destYear || sourceTerm !== destTerm) {
+        course = withCourseState(course, { status: course.status, noCredit: false });
+      }
       // 출발 학기의 원래 자리로 (출발 학기가 그 사이 없어졌으면 다시 만든다)
       const source = semesters.find((s) => isSlot(s, sourceYear, sourceTerm));
       if (source) {

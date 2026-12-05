@@ -9,7 +9,17 @@ import type { ClientSession } from 'mongoose';
 import { DEFAULT_CURRICULUM_YEAR } from '@/lib/constants';
 import { Plan, Course, DepartmentCurriculum, User } from '@/models';
 import type { IPlanDocument } from '@/models';
-import type { AddCourseToSemesterInput, RequirementCategory, Term } from '@/types';
+import type { AddCourseToSemesterInput, CurrentSemester, RequirementCategory, Term } from '@/types';
+import {
+  applyCurrentSemesterInPlace,
+  courseStateOnAdd,
+  courseStateOnMove,
+  courseStateOnStatusChange,
+  parseCurrentSemester,
+  type CourseState,
+  type CourseStateAccessor,
+  type CourseStatus,
+} from '@/lib/currentSemester';
 
 /**
  * Version error retry wrapper for Mongoose optimistic concurrency control.
@@ -54,6 +64,50 @@ export class PlanInputError extends Error {
     this.name = 'PlanInputError';
   }
 }
+
+// ============================================
+// 수강 중인 학기 · 미이수 표시 읽기/쓰기
+// ============================================
+// dev 서버(HMR)가 새 경로 전의 스키마로 만든 Plan 모델을 쥐고 있으면 그 문서에는 새 경로의 속성 접근자가 없다
+// (models/Plan.ts 의 cachedPlan 보정은 스키마만 넓힌다). 그래서 새 경로는 Mongoose 문서면 get() · set() 으로,
+// 평범한 객체(테스트의 가짜 문서)면 필드로 읽고 쓴다.
+
+type FieldAccess = Record<string, unknown> & {
+  get?: (path: string) => unknown;
+  set?: (path: string, value: unknown) => unknown;
+};
+
+function readField(target: object, path: string): unknown {
+  const access = target as FieldAccess;
+  return typeof access.get === 'function' ? access.get(path) : access[path];
+}
+
+/** value 가 undefined 면 필드를 지운다 (Mongoose 는 $unset) */
+function writeField(target: object, path: string, value: unknown): void {
+  const access = target as FieldAccess;
+  if (typeof access.set === 'function') access.set(path, value);
+  else if (value === undefined) delete access[path];
+  else access[path] = value;
+}
+
+/** 저장된 수강 중인 학기 (없거나 잘못된 값이면 null = 아직 고르지 않음) */
+function readCurrentSemester(plan: object): CurrentSemester | null {
+  return parseCurrentSemester(readField(plan, 'currentSemester'));
+}
+
+/** 계획 문서의 과목(하위 문서)에 규칙이 정한 status · noCredit 을 쓴다. noCredit 은 true 일 때만 저장한다 */
+const documentCourseState: CourseStateAccessor<object> = {
+  read: (course) => ({
+    status: readField(course, 'status') as CourseStatus,
+    noCredit: readField(course, 'noCredit') === true,
+  }),
+  write: (course, state: CourseState) => {
+    if (readField(course, 'status') !== state.status) writeField(course, 'status', state.status);
+    if ((readField(course, 'noCredit') === true) !== state.noCredit) {
+      writeField(course, 'noCredit', state.noCredit ? true : undefined);
+    }
+  },
+};
 
 interface CategoryActor {
   department?: { toString(): string };
@@ -269,9 +323,12 @@ async function addCourseToSemester(
       departmentId
     );
 
+    // 수강 중인 학기가 정해진 계획이면 넣는 학기의 위치로 상태를 정한다. 아니면 지금처럼 예정
+    const addState = courseStateOnAdd({ year, term }, readCurrentSemester(plan));
+
     semester.courses.push({
       course: course._id,
-      status: 'planned',
+      status: addState?.status ?? 'planned',
       category: resolvedCategory,
       departmentId,
     });
@@ -327,6 +384,9 @@ async function removeCourseFromSemester(
 
 /**
  * 과목 상태 업데이트 (완료, 수강중 등)
+ * - 수강 중인 학기가 정해진 계획: 지난 학기 과목의 'completed' · 'failed' 만 받는다(같은 상태로의 요청은 변화 없이 성공).
+ *   그 밖에는 PlanInputError (사용자용 사유). noCredit(미이수 표시)은 'failed' 면 true, 'completed' 면 지운다.
+ * - 아직 고르지 않은 계획: 네 값을 모두 받는다. noCredit 은 쓰지 않고, 남아 있으면 지운다('failed' 여도).
  */
 async function updateCourseStatus(
   planId: string,
@@ -352,9 +412,23 @@ async function updateCourseStatus(
     );
     if (!courseEntry) return null;
 
-    courseEntry.status = status;
+    const current = readCurrentSemester(plan);
+    const change = courseStateOnStatusChange(
+      { year, term },
+      current,
+      documentCourseState.read(courseEntry),
+      status
+    );
+    if (!change.ok) {
+      throw new PlanInputError(change.reason);
+    }
+
+    documentCourseState.write(courseEntry, change.state);
     if (grade) courseEntry.grade = grade;
 
+    // 정해진 계획: 이 판단은 읽은 수강 중인 학기에 기댄다. 저장이 버전을 비교하고 올려, 그 사이 값이 바뀌었으면
+    // VersionError → 다시 읽어 판단한다(정해지지 않은 계획의 저장은 예전과 같다)
+    if (current) plan.increment();
     await plan.save();
     await plan.populate(POPULATE_COURSES);
     return plan;
@@ -518,13 +592,56 @@ async function moveCourse(
 
     destSemester.courses.push(courseEntry);
 
+    // 수강 중인 학기가 정해진 계획이면 도착 학기의 위치로 상태를 정하고 미이수 표시를 지운다.
+    // 아직 고르지 않은 계획이면 상태는 그대로 두고 남아 있는 미이수 표시만 지운다(고르지 않은 계획에는 표시를 저장하지 않는다).
+    // 같은 학기 안에서 자리만 바꾸는 요청은 옮김이 아니므로 상태를 건드리지 않는다.
+    if (destSemester !== sourceSemester) {
+      const moved = destSemester.courses[destSemester.courses.length - 1];
+      const moveState = courseStateOnMove({ year: destYear, term: destTerm }, readCurrentSemester(plan));
+      documentCourseState.write(moved, moveState ?? { status: documentCourseState.read(moved).status, noCredit: false });
+    }
+
     await plan.save();
     return Plan.findById(planId).populate(POPULATE_COURSES);
   });
 }
 
 /**
+ * 수강 중인 학기 저장 — 값을 바꾸고 모든 과목의 상태를 규칙대로 다시 계산해 한 번의 save() 로 저장한다.
+ * 학기를 만들지 않는다(가리키는 학기가 계획에 없어도 된다). 잘못된 값이면 PlanInputError, 계획이 없으면 null.
+ */
+async function setCurrentSemester(
+  planId: string,
+  value: unknown
+): Promise<IPlanDocument | null> {
+  const next = parseCurrentSemester(value);
+  if (!next) {
+    throw new PlanInputError('수강 중인 학기가 올바르지 않습니다.');
+  }
+
+  await connectDB();
+
+  return withVersionRetry(async () => {
+    const plan = await Plan.findById(planId);
+    if (!plan) return null;
+
+    // 처음 고르는 것인지(저장된 값이 없음)에 따라 미이수 표시를 읽는 법이 다르다 — 처음이면 status 만 본다
+    const previous = readCurrentSemester(plan);
+    writeField(plan, 'currentSemester', next);
+    applyCurrentSemesterInPlace(plan.semesters, next, previous, documentCourseState);
+
+    // 값과 과목 상태는 같은 문서를 읽고 계산한 한 묶음이다. 저장이 버전을 비교하고 올려, 겹친 요청은 VersionError →
+    // withVersionRetry 가 최신 문서를 다시 읽어 계산한다(예전 스키마로 만든 캐시 모델의 문서도 같다)
+    plan.increment();
+    await plan.save();
+    await plan.populate(POPULATE_COURSES);
+    return plan;
+  });
+}
+
+/**
  * 계획 초기화 (모든 학기/과목 삭제, 계획 자체는 유지)
+ * 수강 중인 학기는 사용자에 대한 사실이라 그대로 둔다.
  */
 async function resetPlan(planId: string, actorId: string): Promise<IPlanDocument> {
   await connectDB();
@@ -581,6 +698,7 @@ export const planService = {
   removeCourseFromSemester,
   moveCourse,
   updateCourseStatus,
+  setCurrentSemester,
   resetPlan,
   deleteAllByUser,
 };

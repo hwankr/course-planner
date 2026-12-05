@@ -11,11 +11,12 @@ import {
   PlannerDialogFooter,
   PlannerDialogHeader,
 } from '@/components/features/PlannerDialog';
-import { useGuestPlanStore } from '@/stores/guestPlanStore';
-import { useGuestCourseStore } from '@/stores/guestCourseStore';
+import { useGuestPlanStore, type GuestPlan } from '@/stores/guestPlanStore';
+import { useGuestCourseStore, type GuestCustomCourse } from '@/stores/guestCourseStore';
 import { useGuestStore } from '@/stores/guestStore';
 import { useToastStore } from '@/stores/toastStore';
 import { planKeys } from '@/hooks/usePlans';
+import { hasNoCreditMark, parseCurrentSemester, semesterPosition } from '@/lib/currentSemester';
 import type { IPlan } from '@/types';
 
 async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
@@ -28,6 +29,90 @@ async function request<T>(url: string, method = 'GET', body?: unknown): Promise<
 // 닫힌 뒤 포커스를 줄 곳: 수강 계획 화면이면 학기 영역 · 본문, 다른 화면이면 셸 본문(<main>)의 첫 조작 요소
 const CONTROL = ':is(a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]))';
 const IMPORT_FOCUS_FALLBACKS = [`[data-focus-start] ${CONTROL}`, `[data-planner-root] ${CONTROL}`, `main ${CONTROL}`];
+
+/** 이어서 가져오기 기록 (sessionStorage): 가져올 회원 계획 ID 와 이미 만든 직접 만든 과목의 ID */
+export interface GuestImportProgress {
+  planId: string;
+  customIds: Record<string, string>;
+}
+
+export interface GuestPlanImportInput {
+  guestPlan: GuestPlan;
+  /** 이어서 가져오기 기록 — 직접 만든 과목을 만들 때마다 채우고 saveProgress 로 남긴다 */
+  progress: GuestImportProgress;
+  saveProgress: () => void;
+  findCustomCourse: (id: string) => GuestCustomCourse | undefined;
+  /** 가져온(이미 있던 과목 포함) · 건너뛴 과목 수 — 중간에 멈춰도 그때까지의 수가 남는다 */
+  counts: { imported: number; skipped: number };
+  /** 서버 요청 (테스트에서 대역으로 바꾼다) */
+  request?: <T>(url: string, method?: string, body?: unknown) => Promise<T>;
+}
+
+const courseIdOf = (entry: IPlan['semesters'][number]['courses'][number]) =>
+  String(typeof entry.course === 'object' && entry.course ? entry.course._id : entry.course);
+
+/**
+ * 비회원 계획을 회원 계획으로 가져온다. 돌려주는 값 = 마지막으로 받은 회원 계획.
+ * 학기 만들기 · 직접 만든 과목 만들기 · 과목 넣기가 실패하면 그 오류로 멈춘다(진행 기록으로 이어 간다).
+ * 상태 저장(PATCH .../courses/status)의 실패는 그 과목의 상태만 빠지고 다음 과목으로 간다.
+ * 상태는 이번 실행에서 넣었거나 원래 학기에 그대로 있는 과목에만 보낸다 — 그 사이 다른 학기로 옮겨진 과목은 가져온 것으로만 센다.
+ */
+export async function runGuestPlanImport({
+  guestPlan, progress, saveProgress, findCustomCourse, counts, request: send = request,
+}: GuestPlanImportInput): Promise<IPlan> {
+  let current = await send<IPlan>('/api/plans');
+  if (String(current._id) !== progress.planId) throw new Error('계획이 변경되었습니다. 페이지를 새로고침해주세요.');
+  // 수강 중인 학기: 회원 계획에 아직 없으면 과목을 넣기 전에 비회원 값을 먼저 저장한다 — 넣는 과목의 상태는 서버가 정한다
+  const guestCurrent = parseCurrentSemester(guestPlan.currentSemester);
+  if (guestCurrent && !parseCurrentSemester(current.currentSemester)) {
+    current = await send<IPlan>(`/api/plans/${current._id}/current-semester`, 'PATCH', guestCurrent);
+  }
+  const memberCurrent = parseCurrentSemester(current.currentSemester);
+  for (const semester of guestPlan.semesters) {
+    if (!current.semesters.some(s => s.year === semester.year && s.term === semester.term)) {
+      current = await send<IPlan>(`/api/plans/${current._id}/semesters`, 'POST', { year: semester.year, term: semester.term });
+    }
+    for (const course of semester.courses) {
+      let courseId = course.id;
+      if (courseId.startsWith('guest-course-')) {
+        const custom = findCustomCourse(course.id);
+        if (!custom) { counts.skipped++; continue; }
+        if (!progress.customIds[course.id]) {
+          const created = await send<{ _id: string }>('/api/courses', 'POST', {
+            code: custom.code, name: custom.name, credits: custom.credits,
+            department: custom.department || undefined, semesters: custom.semesters,
+            description: custom.description, category: custom.category,
+            recommendedYear: custom.recommendedYear, recommendedSemester: custom.recommendedSemester,
+          });
+          progress.customIds[course.id] = created._id;
+          saveProgress();
+        }
+        courseId = progress.customIds[course.id];
+      }
+      const holder = current.semesters.find(s => s.courses.some(c => courseIdOf(c) === courseId));
+      if (!holder) current = await send<IPlan>(`/api/plans/${current._id}/courses`, 'POST', {
+        year: semester.year, term: semester.term, courseId, departmentId: course.departmentId,
+      });
+      counts.imported++;
+      // 이어서 가져올 때 그 사이 다른 학기로 옮겨진 과목: 상태를 보내지 않는다(원래 학기로 보내면 서버가 거절한다)
+      if (holder && (holder.year !== semester.year || holder.term !== semester.term)) continue;
+      // 정해진 계획: 서버가 학기 위치로 정한 상태에 지난 학기 미이수 표시만 더한다(비회원 계획이 고르지 않은 계획이면 status 만 본다).
+      // 고르지 않은 계획: 지금처럼 비회원 상태를 그대로 보낸다.
+      const status = memberCurrent
+        ? hasNoCreditMark(course, guestCurrent !== null) && semesterPosition(semester, memberCurrent) === 'past' ? 'failed' : null
+        : course.status !== 'planned' ? course.status : null;
+      if (!status) continue;
+      try {
+        current = await send<IPlan>(`/api/plans/${current._id}/courses/status`, 'PATCH', {
+          year: semester.year, term: semester.term, courseId, status,
+        });
+      } catch {
+        // 이 과목의 상태만 빠진다 — 과목은 이미 들어갔고 가져오기는 이어 간다
+      }
+    }
+  }
+  return current;
+}
 
 export function GuestPlanImportPrompt() {
   const { data: session, status } = useSession();
@@ -71,52 +156,27 @@ export function GuestPlanImportPrompt() {
     busy.current = true;
     setPending(true);
     setError('');
-    let imported = 0;
-    let skipped = 0;
+    const counts = { imported: 0, skipped: 0 };
     try {
       // Persist custom IDs before adding them, so retries reuse the same owned course.
-      const progress: { planId: string; customIds: Record<string, string> } = JSON.parse(sessionStorage.getItem(progressKey) || 'null') || { planId: String(memberPlan._id), customIds: {} };
-      sessionStorage.setItem(progressKey, JSON.stringify(progress));
+      const progress: GuestImportProgress = JSON.parse(sessionStorage.getItem(progressKey) || 'null') || { planId: String(memberPlan._id), customIds: {} };
+      const saveProgress = () => sessionStorage.setItem(progressKey, JSON.stringify(progress));
+      saveProgress();
       setCanResume(true);
-      let current = await request<IPlan>('/api/plans');
-      if (String(current._id) !== progress.planId) throw new Error('계획이 변경되었습니다. 페이지를 새로고침해주세요.');
-      for (const semester of guestPlan.semesters) {
-        if (!current.semesters.some(s => s.year === semester.year && s.term === semester.term)) {
-          current = await request<IPlan>(`/api/plans/${current._id}/semesters`, 'POST', { year: semester.year, term: semester.term });
-        }
-        for (const course of semester.courses) {
-          let courseId = course.id;
-          if (courseId.startsWith('guest-course-')) {
-            const custom = useGuestCourseStore.getState().customCourses.find(c => c._id === course.id);
-            if (!custom) { skipped++; continue; }
-            if (!progress.customIds[course.id]) {
-              const created = await request<{ _id: string }>('/api/courses', 'POST', {
-                code: custom.code, name: custom.name, credits: custom.credits,
-                department: custom.department || undefined, semesters: custom.semesters,
-                description: custom.description, category: custom.category,
-                recommendedYear: custom.recommendedYear, recommendedSemester: custom.recommendedSemester,
-              });
-              progress.customIds[course.id] = created._id;
-              sessionStorage.setItem(progressKey, JSON.stringify(progress));
-            }
-            courseId = progress.customIds[course.id];
-          }
-          const present = current.semesters.some(s => s.courses.some(c => String(typeof c.course === 'object' && c.course ? c.course._id : c.course) === courseId));
-          if (!present) current = await request<IPlan>(`/api/plans/${current._id}/courses`, 'POST', {
-            year: semester.year, term: semester.term, courseId, departmentId: course.departmentId,
-          });
-          imported++;
-          if (course.status !== 'planned') current = await request<IPlan>(`/api/plans/${current._id}/courses/status`, 'PATCH', {
-            year: semester.year, term: semester.term, courseId, status: course.status,
-          });
-        }
-      }
+      const current = await runGuestPlanImport({
+        guestPlan,
+        progress,
+        saveProgress,
+        findCustomCourse: id => useGuestCourseStore.getState().customCourses.find(c => c._id === id),
+        counts,
+      });
+      const { imported, skipped } = counts;
       queryClient.setQueryData(planKeys.detail('my'), current);
       await queryClient.invalidateQueries({ queryKey: ['graduation-requirement'] });
       clearGuest();
       useToastStore.getState().addToast({ type: skipped ? 'warning' : 'success', message: `${imported}개 과목을 가져왔습니다.${skipped ? ` 원본 정보가 없는 직접 만든 과목 ${skipped}개는 건너뛰었습니다.` : ''}`, duration: 10000 });
     } catch (cause) {
-      const message = `${imported}개 과목 처리 후 중단되었습니다. ${cause instanceof Error ? cause.message : '다시 시도해주세요.'} 비회원 원본은 보관되며 다시 가져올 수 있습니다.`;
+      const message = `${counts.imported}개 과목 처리 후 중단되었습니다. ${cause instanceof Error ? cause.message : '다시 시도해주세요.'} 비회원 원본은 보관되며 다시 가져올 수 있습니다.`;
       setError(message);
       useToastStore.getState().addToast({ type: 'warning', message, duration: 10000 });
       await queryClient.invalidateQueries({ queryKey: planKeys.all });

@@ -1,7 +1,8 @@
 'use client';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import type { ApiResponse } from '@/types';
+import { planKeys } from './usePlans';
+import type { ApiResponse, CurrentSemester } from '@/types';
 
 interface Department {
   _id: string;
@@ -36,6 +37,8 @@ interface CompleteOnboardingInput {
     earnedMinorRequiredCredits?: number;
     requirementYear?: number;
   };
+  /** 수강 중인 학기 (선택). 보내면 계획에 저장된다 */
+  currentSemester?: CurrentSemester;
 }
 
 export function useDepartments() {
@@ -66,9 +69,11 @@ export function useCompleteOnboarding() {
       if (!result.success) throw new Error(result.error || '온보딩 처리에 실패했습니다.');
       return result.data;
     },
-    onSuccess: () => {
+    onSuccess: (_data, input) => {
       queryClient.invalidateQueries({ queryKey: ['user', 'me'] });
       queryClient.invalidateQueries({ queryKey: ['graduation-requirement'] });
+      // 수강 중인 학기를 보냈으면 계획(값과 과목 상태)이 바뀌었다
+      if (input.currentSemester) queryClient.invalidateQueries({ queryKey: planKeys.all });
     },
   });
 }

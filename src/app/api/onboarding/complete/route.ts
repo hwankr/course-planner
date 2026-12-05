@@ -12,6 +12,22 @@ import { validatePriorCredits } from '@/lib/priorCredits';
 import { z } from 'zod';
 import * as Sentry from '@sentry/nextjs';
 
+const INVALID_CURRENT_SEMESTER = '수강 중인 학기가 올바르지 않습니다.';
+
+// 수강 중인 학기 (선택): { kind: 'semester', year: 1–6, term } 또는 { kind: 'done' }
+const currentSemesterSchema = z.discriminatedUnion(
+  'kind',
+  [
+    z.object({
+      kind: z.literal('semester'),
+      year: z.number(INVALID_CURRENT_SEMESTER).int(INVALID_CURRENT_SEMESTER).min(1, INVALID_CURRENT_SEMESTER).max(6, INVALID_CURRENT_SEMESTER),
+      term: z.enum(['spring', 'fall'], INVALID_CURRENT_SEMESTER),
+    }),
+    z.object({ kind: z.literal('done') }),
+  ],
+  INVALID_CURRENT_SEMESTER
+);
+
 const completeOnboardingSchema = z.object({
   departmentId: z.string().min(1, '학과를 선택해주세요.'),
   majorType: z.enum(['single', 'double', 'minor']).default('single'),
@@ -47,6 +63,7 @@ const completeOnboardingSchema = z.object({
       ctx.addIssue({ code: 'custom', message });
     }
   }),
+  currentSemester: currentSemesterSchema.optional(),
 })
 .refine(data => {
   if (data.majorType !== 'single' && !data.secondaryDepartmentId) {

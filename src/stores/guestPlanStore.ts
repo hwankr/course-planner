@@ -1,6 +1,14 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import type { Term } from '@/types';
+import type { CurrentSemester, Term } from '@/types';
+import {
+  applyCurrentSemester,
+  courseStateOnAdd,
+  courseStateOnMove,
+  courseStateOnStatusChange,
+  parseCurrentSemester,
+  withCourseState,
+} from '@/lib/currentSemester';
 
 // Types
 export interface GuestPlannedCourse {
@@ -11,6 +19,8 @@ export interface GuestPlannedCourse {
   category?: 'major_required' | 'major_compulsory' | 'major_elective' | 'general_required' | 'general_elective' | 'free_elective' | 'teaching';
   departmentId?: string;
   status: 'planned' | 'enrolled' | 'completed' | 'failed';
+  /** 미이수 표시 (true 일 때만 둔다) */
+  noCredit?: boolean;
 }
 
 export interface GuestSemester {
@@ -22,6 +32,8 @@ export interface GuestSemester {
 export interface GuestPlan {
   id: string;
   semesters: GuestSemester[];
+  /** 수강 중인 학기. 없음·null = 아직 고르지 않음 (예전 저장분도 이렇게 읽힌다) */
+  currentSemester?: CurrentSemester | null;
 }
 
 interface GuestPlanState {
@@ -37,7 +49,13 @@ interface GuestPlanState {
   addCourse: (planId: string, year: number, term: Term, course: GuestPlannedCourse) => void;
   removeCourse: (planId: string, year: number, term: Term, courseId: string) => void;
   moveCourse: (planId: string, srcYear: number, srcTerm: Term, destYear: number, destTerm: Term, courseId: string) => void;
+  /** 수강 중인 학기가 정해진 계획에서는 지난 학기 과목의 이수 ↔ 미이수만 받고 그 밖의 요청은 무시한다 */
   updateCourseStatus: (planId: string, year: number, term: Term, courseId: string, status: GuestPlannedCourse['status']) => void;
+  /**
+   * 수강 중인 학기를 바꾸고 모든 과목의 상태를 다시 계산한다. 돌려주는 값 = 상태가 바뀐 과목 수.
+   * 잘못된 값이거나 planId 가 지금 비회원 계획의 id 가 아니면 0 이고 아무것도 바꾸지 않는다.
+   */
+  setCurrentSemester: (planId: string, value: CurrentSemester) => number;
   clearAll: () => void;
   setHasHydrated: (state: boolean) => void;
 }
@@ -161,6 +179,10 @@ export const useGuestPlanStore = create<GuestPlanState>()(
         );
         if (alreadyInPlan) return;
 
+        // 수강 중인 학기가 정해진 계획이면 넘겨받은 상태와 관계없이 넣는 학기의 위치로 정한다
+        const addState = courseStateOnAdd({ year, term }, plan.currentSemester, course.noCredit === true);
+        const added = addState ? withCourseState(course, addState) : course;
+
         // 1–4학년 기본 학기는 화면에만 있다가 과목이 처음 들어갈 때 저장된다 — 없는 학기면 만들어 넣는다
         const semesters = withSemester(plan.semesters, year, term);
         set({
@@ -170,7 +192,7 @@ export const useGuestPlanStore = create<GuestPlanState>()(
               if (semester.year !== year || semester.term !== term) return semester;
               return {
                 ...semester,
-                courses: [...semester.courses, course],
+                courses: [...semester.courses, added],
               };
             }),
           },
@@ -215,6 +237,15 @@ export const useGuestPlanStore = create<GuestPlanState>()(
           return semester;
         });
 
+        // 수강 중인 학기가 정해진 계획이면 도착 학기의 위치로 상태를 정하고 미이수 표시를 지운다.
+        // 아직 고르지 않은 계획이면 상태는 그대로 두고 남아 있는 미이수 표시만 지운다. 같은 학기 안이면 그대로.
+        const sameSlot = srcYear === destYear && srcTerm === destTerm;
+        const found = courseToMove as GuestPlannedCourse | null; // map 콜백 안에서 넣은 값이라 TS 는 null 로만 본다
+        if (found && !sameSlot) {
+          const moveState = courseStateOnMove({ year: destYear, term: destTerm }, plan.currentSemester);
+          courseToMove = withCourseState<GuestPlannedCourse>(found, moveState ?? { status: found.status, noCredit: false });
+        }
+
         // Add to destination (없는 학기 — 아직 저장되지 않은 기본 학기 — 면 만들어 넣는다)
         if (courseToMove) {
           set({
@@ -249,12 +280,24 @@ export const useGuestPlanStore = create<GuestPlanState>()(
                 ...semester,
                 courses: semester.courses.map((course) => {
                   if (course.id !== courseId) return course;
-                  return { ...course, status };
+                  const change = courseStateOnStatusChange({ year, term }, plan.currentSemester, course, status);
+                  return change.ok ? withCourseState(course, change.state) : course;
                 }),
               };
             }),
           },
         });
+      },
+
+      setCurrentSemester: (planId: string, value: CurrentSemester) => {
+        const { plan } = get();
+        const next = parseCurrentSemester(value);
+        if (!plan || plan.id !== planId || !next) return 0;
+
+        // 처음 고르는 것이면(저장된 값 없음) status 만으로 미이수를 정한다
+        const { semesters, changed } = applyCurrentSemester(plan.semesters, next, plan.currentSemester);
+        set({ plan: { ...plan, currentSemester: next, semesters } });
+        return changed;
       },
 
       clearAll: () => {

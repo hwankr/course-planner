@@ -26,6 +26,8 @@ interface CourseStatusMutationContext {
   planId: string;
   courseId: string;
   previousStatus: UpdateCourseStatusInput['status'] | undefined;
+  /** 요청 전 미이수 표시 (실패하면 status 와 함께 돌린다) */
+  previousNoCredit: boolean;
   release: () => void;
 }
 
@@ -85,11 +87,12 @@ export function createCourseStatusMutationHandlers(queryClient: QueryClient) {
         await queryClient.cancelQueries({ queryKey: planKeys.detail('my') });
 
         const activePlan = usePlanStore.getState().activePlan;
-        const previousStatus = activePlan?.id === variables.planId
+        const previousCourse = activePlan?.id === variables.planId
           ? activePlan.semesters
               .flatMap((semester) => semester.courses)
-              .find((course) => course.id === variables.courseId)?.status
+              .find((course) => course.id === variables.courseId)
           : undefined;
+        const previousStatus = previousCourse?.status;
 
         usePlanStore.getState().updateCourseStatus(
           variables.year,
@@ -102,6 +105,7 @@ export function createCourseStatusMutationHandlers(queryClient: QueryClient) {
           planId: variables.planId,
           courseId: variables.courseId,
           previousStatus,
+          previousNoCredit: previousCourse?.noCredit === true,
           release,
         };
       } catch (error) {
@@ -111,25 +115,19 @@ export function createCourseStatusMutationHandlers(queryClient: QueryClient) {
     },
     onError: (
       _error: Error,
-      _variables: UpdateCourseStatusInput,
+      variables: UpdateCourseStatusInput,
       context: CourseStatusMutationContext | undefined
     ) => {
       if (!context || context.previousStatus === undefined) return;
 
-      const { activePlan, updateCourseStatus } = usePlanStore.getState();
+      const { activePlan, restoreCourseStatus } = usePlanStore.getState();
       if (!activePlan || activePlan.id !== context.planId) return;
 
-      const currentSemester = activePlan.semesters.find((semester) =>
-        semester.courses.some((course) => course.id === context.courseId)
-      );
-      if (!currentSemester) return;
-
-      updateCourseStatus(
-        currentSemester.year,
-        currentSemester.term,
-        context.courseId,
-        context.previousStatus
-      );
+      // status 와 noCredit 을 요청 전 값으로 (수강 중인 학기가 정해진 계획에서는 과목이 요청한 학기에 그대로 있을 때만)
+      restoreCourseStatus(variables.year, variables.term, context.courseId, {
+        status: context.previousStatus,
+        noCredit: context.previousNoCredit,
+      });
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({
