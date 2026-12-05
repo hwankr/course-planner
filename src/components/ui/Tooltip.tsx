@@ -266,12 +266,14 @@ function TooltipBubble({
 
   // 스크롤 조상(대화상자 본문 등)이 앵커를 완전히 가리면 사라진 것으로 알린다 — place() 는 뷰포트하고만 견준다.
   // 뿌리 없는 관찰자는 조상의 overflow 잘림까지 반영한 교차를 준다. 일부라도 보이면 그대로 따라간다.
+  // 경계에 맞닿기만 한 경우(보이는 면적 0)도 isIntersecting 은 참이라 면적으로 본다. 아주 작은 임계값이 1px → 0px 전환을 알린다.
   useEffect(() => {
     const anchor = anchorRef.current;
     if (!anchor || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver((entries) => {
-      if (!entries[entries.length - 1].isIntersecting) onGone();
-    });
+      const { isIntersecting, intersectionRect } = entries[entries.length - 1];
+      if (!isIntersecting || intersectionRect.width === 0 || intersectionRect.height === 0) onGone();
+    }, { threshold: [0, 0.000001] });
     observer.observe(anchor);
     return () => observer.disconnect();
   }, [anchorRef, onGone]);

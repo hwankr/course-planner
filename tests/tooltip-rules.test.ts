@@ -115,10 +115,20 @@ test('a displaced external tooltip stays hidden until open turns off and on agai
   assert.equal(visibleTooltip(run(released, { type: 'sync', open: true, disabled: false })), 'touch', 'next lift');
 });
 
-test('a keyboard focus that arrives while an external tooltip shows waits underneath it', () => {
-  const both = run(external, { type: 'focus' });
-  assert.equal(visibleTooltip(both), 'touch');
-  assert.equal(visibleTooltip(run(both, { type: 'sync', open: false, disabled: false })), 'focus');
+test('a keyboard focus that arrives while open is on is not kept: open on → focus → open off shows nothing (T1-fix3 m1)', () => {
+  const release = { type: 'sync', open: false, disabled: false } as const;
+  const focusedWhileLifted = run(external, { type: 'focus' });
+  assert.equal(visibleTooltip(focusedWhileLifted), 'touch', 'the lifted tooltip stays the only one');
+  assert.equal(focusedWhileLifted.shown, null, 'the focus is not recorded as a keyboard tooltip');
+  const released = run(focusedWhileLifted, release);
+  assert.equal(visibleTooltip(released), null, 'nothing is left after the finger lifts');
+  assert.equal(visibleTooltip(run(released, { type: 'blur' }, { type: 'focus' })), 'focus', 'a new focus after that shows again');
+
+  const blocked = run(external, input('resize'));
+  assert.equal(visibleTooltip(blocked), null);
+  const focusedWhileBlocked = run(blocked, { type: 'focus' });
+  assert.equal(visibleTooltip(focusedWhileBlocked), null, 'a blocked lift does not take the focus either');
+  assert.equal(visibleTooltip(run(focusedWhileBlocked, release)), null, 'and nothing appears when the lift ends');
 });
 
 test('resizing closes every kind of tooltip; touch ones stay closed for the rest of that press (M3)', () => {

@@ -181,7 +181,9 @@ export function tooltipReducer(state: TooltipState, action: TooltipAction): Tool
     case 'hover-ready':
       return state.hoverPending ? patch(state, { hoverPending: false, shown: state.shown ?? 'hover' }) : state;
     case 'focus':
-      return state.disabled ? state : patch(state, { shown: 'focus', hoverPending: false });
+      // 밖에서 open 이 켜져 있는 동안(집어 든 동안 — 막혔든 아니든) 들어온 포커스는 키보드 말풍선으로 남기지 않는다.
+      // 끌기 중의 포커스 이동은 새 방문이 아니다 — open 이 꺼진 뒤 포커스가 새로 들어와야 뜬다
+      return state.disabled || state.open ? state : patch(state, { shown: 'focus', hoverPending: false });
     case 'blur':
       return state.shown === 'focus' ? patch(state, { shown: null }) : state;
     case 'touch-start':
