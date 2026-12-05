@@ -367,7 +367,9 @@ export function SemesterColumn({
   const meta = `${total}학점 · ${count}과목`;
   const headAria = [title, meta, state].filter(Boolean).join(', ');
 
-  const menu = !isExporting && showHeader && (onClear || onDelete) && (
+  // 학기 관리(⋯): 삭제할 수 있거나(5·6학년) 비울 과목이 있을 때만. 1–4학년 기본 학기는 삭제가 없어 과목이 없으면 메뉴도 없다
+  const hasMenu = !!onDelete || (!!onClear && count > 0);
+  const menu = !isExporting && showHeader && hasMenu && (
     <SemesterMenu
       title={title}
       slot={{ year: semester.year, term: semester.term }}
@@ -478,7 +480,7 @@ export function SemesterColumn({
         <p className="m-0 flex min-h-11 items-center text-[14px] text-ink-2">아직 과목이 없어요</p>
       )}
 
-      {!showHeader && !isExporting && (onClear || onDelete) && (
+      {!showHeader && !isExporting && hasMenu && (
         <SemesterMenu
           title={title}
           slot={{ year: semester.year, term: semester.term }}

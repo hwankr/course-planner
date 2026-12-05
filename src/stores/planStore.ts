@@ -63,7 +63,34 @@ interface PlanState {
     courseId: string,
     status: 'planned' | 'enrolled' | 'completed' | 'failed'
   ) => void;
+
+  // 저장 실패 되돌리기: 낙관적 갱신(addCourseToSemester · moveCourse) 전의 화면으로 돌린다.
+  // 그 사이 다른 조작이 바꾼 것(이미 되돌린 과목, 다른 과목이 들어간 학기)은 덮지 않는다.
+  /** 과목 추가 실패 — 그 학기에 남아 있는 과목을 빼고, 이 추가가 새로 만든 학기는 비었으면 없앤다 */
+  revertAddCourse: (
+    year: number,
+    term: Term,
+    courseId: string,
+    /** 추가 직전 계획에 그 학기가 없었는가 (저장에 없던 1–4학년 기본 학기) */
+    createdSemester: boolean
+  ) => void;
+  /** 이동 실패 — 도착 학기에 남아 있는 과목을 출발 학기의 원래 자리로 돌려놓고, 이 이동이 새로 만든 도착 학기는 비었으면 없앤다 */
+  revertMoveCourse: (move: {
+    sourceYear: number;
+    sourceTerm: Term;
+    /** 옮기기 전 출발 학기에서 과목의 자리 */
+    sourceIndex: number;
+    destYear: number;
+    destTerm: Term;
+    courseId: string;
+    /** 이동 직전 계획에 도착 학기가 없었는가 */
+    createdDestSemester: boolean;
+  }) => void;
 }
+
+const isSlot = (semester: Semester, year: number, term: Term) => semester.year === year && semester.term === term;
+const bySemesterOrder = (a: Semester, b: Semester) =>
+  a.year - b.year || (a.term === b.term ? 0 : a.term === 'spring' ? -1 : 1);
 
 export const usePlanStore = create<PlanState>((set, get) => ({
   activePlan: null,
@@ -192,5 +219,59 @@ export const usePlanStore = create<PlanState>((set, get) => ({
 
     course.status = status;
     set({ activePlan: updatedPlan });
+  },
+
+  revertAddCourse: (year, term, courseId, createdSemester) => {
+    const { activePlan } = get();
+    if (!activePlan) return;
+    const semester = activePlan.semesters.find((s) => isSlot(s, year, term));
+    if (!semester) return;
+
+    // 그 학기에 아직 있는 과목만 뺀다 (이미 되돌렸거나 옮긴 과목은 건드리지 않는다)
+    const courses = semester.courses.filter((c) => c.id !== courseId);
+    // 이 추가가 새로 만든 학기는 비었으면 없앤다 — 그 사이 다른 과목이 들어간 학기는 남긴다
+    const dropSemester = createdSemester && courses.length === 0;
+    if (!dropSemester && courses.length === semester.courses.length) return;
+
+    set({
+      activePlan: {
+        ...activePlan,
+        semesters: dropSemester
+          ? activePlan.semesters.filter((s) => s !== semester)
+          : activePlan.semesters.map((s) => (s === semester ? { ...s, courses } : s)),
+      },
+    });
+  },
+
+  revertMoveCourse: ({ sourceYear, sourceTerm, sourceIndex, destYear, destTerm, courseId, createdDestSemester }) => {
+    const { activePlan } = get();
+    if (!activePlan) return;
+    const destSemester = activePlan.semesters.find((s) => isSlot(s, destYear, destTerm));
+    if (!destSemester) return;
+
+    // 도착 학기에 아직 있는 과목만 돌려놓는다 (이미 되돌렸거나 다른 곳으로 옮긴 과목은 건드리지 않는다)
+    const course = destSemester.courses.find((c) => c.id === courseId);
+    const destCourses = destSemester.courses.filter((c) => c.id !== courseId);
+    // 이 이동이 새로 만든 도착 학기는 비었으면 없앤다 — 그 사이 다른 과목이 들어간 학기는 남긴다
+    const dropDest = createdDestSemester && destCourses.length === 0;
+    if (!course && !dropDest) return;
+
+    let semesters = dropDest
+      ? activePlan.semesters.filter((s) => s !== destSemester)
+      : activePlan.semesters.map((s) => (s === destSemester ? { ...s, courses: destCourses } : s));
+
+    if (course) {
+      // 출발 학기의 원래 자리로 (출발 학기가 그 사이 없어졌으면 다시 만든다)
+      const source = semesters.find((s) => isSlot(s, sourceYear, sourceTerm));
+      if (source) {
+        const courses = [...source.courses];
+        courses.splice(Math.min(Math.max(sourceIndex, 0), courses.length), 0, course);
+        semesters = semesters.map((s) => (s === source ? { ...s, courses } : s));
+      } else {
+        semesters = [...semesters, { year: sourceYear, term: sourceTerm, courses: [course] }].sort(bySemesterOrder);
+      }
+    }
+
+    set({ activePlan: { ...activePlan, semesters } });
   },
 }));

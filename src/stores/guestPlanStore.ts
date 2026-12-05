@@ -56,6 +56,12 @@ const sortSemesters = (semesters: GuestSemester[]): GuestSemester[] => {
   });
 };
 
+/** 그 학기가 없으면 빈 학기를 넣어(학기 순서 유지) 돌려준다. 있으면 그대로 */
+const withSemester = (semesters: GuestSemester[], year: number, term: Term): GuestSemester[] => {
+  if (semesters.some((s) => s.year === year && s.term === term)) return semesters;
+  return sortSemesters([...semesters, { year, term, courses: [] }]);
+};
+
 /**
  * 저장값(`guest-plans` 의 state)에서 비회원 계획 하나를 읽는다. DOM 없이 부를 수 있다.
  * - 지금 형식 `{ plan }` 이면 그 계획 — `plans` 가 함께 있어도 `plan` 이 먼저다.
@@ -155,10 +161,12 @@ export const useGuestPlanStore = create<GuestPlanState>()(
         );
         if (alreadyInPlan) return;
 
+        // 1–4학년 기본 학기는 화면에만 있다가 과목이 처음 들어갈 때 저장된다 — 없는 학기면 만들어 넣는다
+        const semesters = withSemester(plan.semesters, year, term);
         set({
           plan: {
             ...plan,
-            semesters: plan.semesters.map((semester) => {
+            semesters: semesters.map((semester) => {
               if (semester.year !== year || semester.term !== term) return semester;
               return {
                 ...semester,
@@ -207,12 +215,12 @@ export const useGuestPlanStore = create<GuestPlanState>()(
           return semester;
         });
 
-        // Add to destination
+        // Add to destination (없는 학기 — 아직 저장되지 않은 기본 학기 — 면 만들어 넣는다)
         if (courseToMove) {
           set({
             plan: {
               ...plan,
-              semesters: updatedSemesters.map((semester) => {
+              semesters: withSemester(updatedSemesters, destYear, destTerm).map((semester) => {
                 if (semester.year === destYear && semester.term === destTerm) {
                   return {
                     ...semester,

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useCallback } from 'react';
 import { Button, Notice, SegmentedControl } from '@/components/ui';
 import type { Term } from '@/types';
 import { PlannerDialog, PlannerDialogBody, PlannerDialogFooter, PlannerDialogHeader, focusSelector } from './PlannerDialog';
@@ -10,12 +10,13 @@ interface AddSemesterDialogProps {
   onClose: () => void;
   onAdd: (year: number, term: Term) => void;
   existingSemesters: Array<{ year: number; term: Term }>;
+  /** 고를 수 있는 학년 (수강 계획: 4학년 뒤의 5·6학년 — 1–4학년의 학기는 처음부터 있다) */
+  years: readonly number[];
   isLoading?: boolean;
-  /** 열 때 미리 고를 학기 (로드맵의 빈 학기 칸에서 열었을 때). 없으면 마지막 학기 다음 학기 */
+  /** 열 때 미리 고를 학기 (로드맵의 빈 학기 칸에서 열었을 때). 없으면 아직 없는 첫 학기 */
   initialSemester?: { year: number; term: Term } | null;
 }
 
-const YEAR_OPTIONS = [1, 2, 3, 4, 5, 6].map((grade) => ({ value: grade, label: `${grade}학년` }));
 const TERM_OPTIONS = [
   { value: 'spring' as Term, label: '1학기' },
   { value: 'fall' as Term, label: '2학기' },
@@ -26,58 +27,56 @@ export function AddSemesterDialog({
   onClose,
   onAdd,
   existingSemesters,
+  years,
   isLoading = false,
   initialSemester = null,
 }: AddSemesterDialogProps) {
-  const [year, setYear] = useState<number>(new Date().getFullYear());
+  const [year, setYear] = useState<number>(years[0] ?? 1);
   const [term, setTerm] = useState<Term>('spring');
 
-  // Smart defaults algorithm
+  // 이미 있는 학기는 고를 수 없다 (학년은 두 학기가 다 있으면, 학기는 그 학년에 이미 있으면 비활성)
+  const isTaken = useCallback(
+    (y: number, t: Term) => existingSemesters.some((s) => s.year === y && s.term === t),
+    [existingSemesters]
+  );
+  const isAvailable = (y: number, t: Term) => years.includes(y) && !isTaken(y, t);
+
+  // 열 때 고를 학기: 빈 칸에서 열었으면 그 학기, 아니면 아직 없는 첫 학기
   const calculateDefaults = useCallback(() => {
-    if (initialSemester) {
+    if (initialSemester && years.includes(initialSemester.year) && !isTaken(initialSemester.year, initialSemester.term)) {
       return { year: initialSemester.year, term: initialSemester.term };
     }
-
-    if (existingSemesters.length === 0) {
-      return {
-        year: 1,
-        term: 'spring' as Term,
-      };
+    for (const y of years) {
+      for (const { value: t } of TERM_OPTIONS) {
+        if (!isTaken(y, t)) return { year: y, term: t };
+      }
     }
-
-    // Sort by year, then by term (spring < fall)
-    const sorted = [...existingSemesters].sort((a, b) => {
-      if (a.year !== b.year) return a.year - b.year;
-      return a.term === 'spring' ? -1 : 1;
-    });
-
-    const last = sorted[sorted.length - 1];
-
-    if (last.term === 'spring') {
-      return { year: last.year, term: 'fall' as Term };
-    } else {
-      return { year: Math.min(last.year + 1, 6), term: 'spring' as Term };
-    }
-  }, [existingSemesters, initialSemester]);
+    return { year: years[0] ?? 1, term: 'spring' as Term };
+  }, [years, isTaken, initialSemester]);
 
   // Apply defaults once per opening; background refetches must not reset a selection.
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    if (isOpen && !wasOpen.current) {
+  // 열리는 렌더에서 바로 고친다 — 지난번에 추가한(이제는 이미 있는) 학기가 한 번이라도 고른 채 그려지지 않게.
+  const [wasOpen, setWasOpen] = useState(false);
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    if (isOpen) {
       const defaults = calculateDefaults();
-      // Use queueMicrotask to avoid synchronous setState in effect
-      queueMicrotask(() => {
-        setYear(defaults.year);
-        setTerm(defaults.term);
-      });
+      setYear(defaults.year);
+      setTerm(defaults.term);
     }
-    wasOpen.current = isOpen;
-  }, [isOpen, calculateDefaults]);
+  }
 
-  // Check for duplicates
-  const isDuplicate = existingSemesters.some(
-    (s) => s.year === year && s.term === term
-  );
+  // Check for duplicates (고를 수 없는 학기 — 열어 둔 사이 다른 곳에서 추가된 경우)
+  const isDuplicate = !isAvailable(year, term);
+
+  // 학년을 바꿨는데 고른 학기가 그 학년에 이미 있으면 남은 학기로 옮긴다
+  const handleYearChange = (next: number) => {
+    setYear(next);
+    if (isTaken(next, term)) {
+      const free = TERM_OPTIONS.find((o) => !isTaken(next, o.value));
+      if (free) setTerm(free.value);
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -108,7 +107,7 @@ export function AddSemesterDialog({
           : [focusSelector('add-semester', null), focusSelector('add-semester')]
       }
     >
-      <PlannerDialogHeader id="add-semester-title" title="학기 추가" description="계획에 넣을 학기를 고르세요." />
+      <PlannerDialogHeader id="add-semester-title" title="학기 추가" description="4학년 뒤에 더 다닐 학기를 고르세요." />
       <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
         <PlannerDialogBody className="flex flex-col gap-5">
           {/* Grade Year Selector */}
@@ -116,9 +115,13 @@ export function AddSemesterDialog({
             <span className="text-[13px] leading-[18px] font-semibold text-ink">학년</span>
             <SegmentedControl
               aria-label="학년"
-              options={YEAR_OPTIONS.map((o) => ({ ...o, disabled: isLoading }))}
+              options={years.map((y) => ({
+                value: y,
+                label: `${y}학년`,
+                disabled: isLoading || TERM_OPTIONS.every((o) => isTaken(y, o.value)),
+              }))}
               value={year}
-              onChange={setYear}
+              onChange={handleYearChange}
               fullWidth
             />
           </div>
@@ -128,7 +131,7 @@ export function AddSemesterDialog({
             <span className="text-[13px] leading-[18px] font-semibold text-ink">학기</span>
             <SegmentedControl
               aria-label="학기"
-              options={TERM_OPTIONS.map((o) => ({ ...o, disabled: isLoading }))}
+              options={TERM_OPTIONS.map((o) => ({ ...o, disabled: isLoading || isTaken(year, o.value) }))}
               value={term}
               onChange={setTerm}
               fullWidth

@@ -123,13 +123,13 @@ export default function HelpPage() {
 
             <HelpSection id="h-plan" title="수강 계획 세우기">
               <HelpText>
-                수강 플래너에서는 학기를 추가하고, 과목을 배치하여 졸업까지의 수강 계획을 세울 수 있습니다.
+                수강 플래너에서는 학기마다 과목을 배치하여 졸업까지의 수강 계획을 세울 수 있습니다.
               </HelpText>
               <HelpSteps
                 steps={[
                   <StepText key="add-semester" title="학기 추가">
-                    로드맵의 빈 학기 자리에서 &apos;추가&apos;(모바일은 &apos;학기 추가&apos;)를 누르고 학년·학기를 골라
-                    학기를 만들어요.
+                    1–4학년의 1·2학기는 처음부터 있어요. 4학년 뒤에 학기가 더 필요하면 &apos;학기 추가&apos;(모바일은 전체
+                    학기 보기에서)를 눌러 5·6학년 학기를 넣으세요.
                   </StepText>,
                   <StepText key="select-semester" title="학기 선택">
                     학기 이름을 누르면(모바일은 학년·학기를 고르면) 선택돼요. 과목은 선택된 학기에 추가됩니다.

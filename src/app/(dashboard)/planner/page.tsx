@@ -42,7 +42,16 @@ import Link from 'next/link';
 import * as Sentry from '@sentry/nextjs';
 import { PlannerRoadmap } from './_components/PlannerRoadmap';
 import { MobileAllSemesters, MobileSemesterView } from './_components/MobileSemesterView';
-import { pickDefaultSlot, sameSlot, type SemesterSlot } from './_lib/roadmap';
+import {
+  BASE_YEARS,
+  MAX_YEAR,
+  getDisplayYears,
+  isBaseSlot,
+  pickDefaultSlot,
+  sameSlot,
+  withBaseSemesters,
+  type SemesterSlot,
+} from './_lib/roadmap';
 
 // Custom collision detection: pointerWithin first, then closestCenter excluding source container
 const smartCollision: CollisionDetection = (args) => {
@@ -77,6 +86,9 @@ function useIsDesktop() {
 
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+// 학기 추가 대화상자가 고를 수 있는 학년: 4학년 뒤(5·6학년). 1–4학년의 1·2학기는 처음부터 있다
+const ADDABLE_YEARS = Array.from({ length: MAX_YEAR - BASE_YEARS }, (_, i) => BASE_YEARS + 1 + i);
 
 // Helper to parse droppableId
 function parseSemesterId(droppableId: string): { year: number; term: Term } | null {
@@ -179,7 +191,7 @@ export default function PlannerPage() {
   const queryClient = useQueryClient();
 
   // Zustand store
-  const { activePlan, setActivePlan, addCourseToSemester, removeCourseFromSemester, clearSemester, moveCourse, focusedSemester, toggleFocusedSemester, setFocusedSemester } = usePlanStore();
+  const { activePlan, setActivePlan, addCourseToSemester, removeCourseFromSemester, clearSemester, moveCourse, revertAddCourse, revertMoveCourse, focusedSemester, toggleFocusedSemester, setFocusedSemester } = usePlanStore();
 
   // 학기 삭제 · 비우기 · 초기화를 확정한 뒤의 포커스: 결과가 activePlan 에 반영된 렌더(실패면 되돌린 렌더)에서 다시 고른다
   const beginFocusHold = usePlannerFocusHold(activePlan);
@@ -526,12 +538,12 @@ export default function PlannerPage() {
     target.focus(); // 화면 밖이면 브라우저가 보이는 곳으로 스크롤한다
   });
 
-  // Clear focus if focused semester no longer exists
+  // Clear focus if focused semester no longer exists (1–4학년 기본 학기는 계획에 없어도 늘 있다)
   useEffect(() => {
     if (focusedSemester && activePlan) {
-      const exists = activePlan.semesters.some(
-        (s) => s.year === focusedSemester.year && s.term === focusedSemester.term
-      );
+      const exists =
+        isBaseSlot(focusedSemester) ||
+        activePlan.semesters.some((s) => s.year === focusedSemester.year && s.term === focusedSemester.term);
       // 방금 추가해 아직 계획에 반영되기 전인 학기는 지우지 않는다
       if (exists) {
         if (sameSlot(pendingAddedSlotRef.current, focusedSemester)) pendingAddedSlotRef.current = null;
@@ -569,9 +581,11 @@ export default function PlannerPage() {
     return activePlan.semesters.flatMap((sem) => sem.courses.map((c) => c.id));
   }, [activePlan]);
 
-  // 학년 필터: 그 학년의 학기가 모두 사라졌으면 '전체'로 본다
+  // 학년 필터: 보이지 않는 학년(학기가 모두 사라진 5·6학년)이면 '전체'로 본다
   const effectiveYearFilter =
-    semesterYearFilter && activePlan?.semesters.some((s) => s.year === semesterYearFilter) ? semesterYearFilter : null;
+    semesterYearFilter && getDisplayYears(activePlan?.semesters ?? []).includes(semesterYearFilter)
+      ? semesterYearFilter
+      : null;
 
   // Handle reset plan
   const handleResetPlan = useCallback(async () => {
@@ -695,6 +709,8 @@ export default function PlannerPage() {
           sem.courses.some(c => c.id === draggableId)
         );
         if (alreadyInPlan) return;
+        // 저장 실패 때 되돌리기에 쓴다: 이 추가가 학기를 새로 만드는가 (저장에 없던 1–4학년 기본 학기)
+        const createdSemester = !currentPlan?.semesters.some((s) => s.year === destInfo.year && s.term === destInfo.term);
 
         // Look up real course data from query cache
         const allCourseQueries = queryClient.getQueriesData<ICourse[]>({ queryKey: ['courses'] });
@@ -740,14 +756,8 @@ export default function PlannerPage() {
             showAddCourseToast(optimisticCourse, destInfo.year, destInfo.term, draggableId);
           } catch (error) {
             useToastStore.getState().addToast({ message: error instanceof Error ? `저장되지 않음: ${error.message}` : '과목이 저장되지 않았습니다. 다시 시도해주세요.', type: 'warning', duration: 5000 });
-            // Only rollback if course still exists (wasn't undone)
-            const currentState = usePlanStore.getState().activePlan;
-            const stillExists = currentState?.semesters.some(sem =>
-              sem.courses.some(c => c.id === draggableId)
-            );
-            if (stillExists) {
-              removeCourseFromSemester(destInfo.year, destInfo.term, draggableId);
-            }
+            // Rollback: 그 학기에 아직 있는 과목만 빼고(이미 되돌린 과목은 그대로), 이 추가가 만든 학기는 비었으면 없앤다
+            revertAddCourse(destInfo.year, destInfo.term, draggableId, createdSemester);
             Sentry.captureException(error);
           }
         })();
@@ -805,6 +815,9 @@ export default function PlannerPage() {
           (s) => s.year === sourceInfo.year && s.term === sourceInfo.term
         );
         const courseToMove = semester?.courses.find((c) => c.id === draggableId);
+        // 저장 실패 때 되돌리기에 쓴다: 출발 학기에서 과목의 자리, 이 이동이 도착 학기를 새로 만드는가
+        const sourceIndex = semester?.courses.findIndex((c) => c.id === draggableId) ?? -1;
+        const createdDestSemester = !activePlan.semesters.some((s) => s.year === destInfo.year && s.term === destInfo.term);
 
         // Optimistic update
         moveCourse(sourceInfo.year, sourceInfo.term, destInfo.year, destInfo.term, draggableId);
@@ -826,9 +839,17 @@ export default function PlannerPage() {
               });
             }
           } catch (error) {
-            // Rollback on error
+            // Rollback: 과목을 출발 학기의 원래 자리로 돌려놓고, 이 이동이 만든 도착 학기는 비었으면 없앤다
             if (courseToMove) {
-              moveCourse(destInfo.year, destInfo.term, sourceInfo.year, sourceInfo.term, draggableId);
+              revertMoveCourse({
+                sourceYear: sourceInfo.year,
+                sourceTerm: sourceInfo.term,
+                sourceIndex,
+                destYear: destInfo.year,
+                destTerm: destInfo.term,
+                courseId: draggableId,
+                createdDestSemester,
+              });
             }
             Sentry.captureException(error);
           }
@@ -836,7 +857,7 @@ export default function PlannerPage() {
         return;
       }
     },
-    [activePlan, addCourseToSemester, removeCourseFromSemester, moveCourse, addCourseMutation, removeCourseMutation, moveCourseMutation, queryClient, isGuest, showAddCourseToast, handleDragEndRestore, isDragScrollActiveRef, isDesktop]
+    [activePlan, addCourseToSemester, removeCourseFromSemester, moveCourse, revertAddCourse, revertMoveCourse, addCourseMutation, removeCourseMutation, moveCourseMutation, queryClient, isGuest, showAddCourseToast, handleDragEndRestore, isDragScrollActiveRef, isDesktop]
   );
 
   // Handle remove course from semester column
@@ -965,6 +986,8 @@ export default function PlannerPage() {
         sem.courses.some(c => c.id === courseId)
       );
       if (alreadyInPlan) return;
+      // 저장 실패 때 되돌리기에 쓴다: 이 추가가 학기를 새로 만드는가 (저장에 없던 1–4학년 기본 학기)
+      const createdSemester = !currentPlan?.semesters.some((s) => s.year === year && s.term === term);
 
       // Optimistic update with real course data
       const optimisticCourse = {
@@ -996,18 +1019,12 @@ export default function PlannerPage() {
         showAddCourseToast(optimisticCourse, year, term, courseId);
       } catch (error) {
         useToastStore.getState().addToast({ message: error instanceof Error ? `저장되지 않음: ${error.message}` : '과목이 저장되지 않았습니다. 다시 시도해주세요.', type: 'warning', duration: 5000 });
-        // Only rollback if course still exists (wasn't undone)
-        const currentState = usePlanStore.getState().activePlan;
-        const stillExists = currentState?.semesters.some(sem =>
-          sem.courses.some(c => c.id === courseId)
-        );
-        if (stillExists) {
-          removeCourseFromSemester(year, term, courseId);
-        }
+        // Rollback: 그 학기에 아직 있는 과목만 빼고(이미 되돌린 과목은 그대로), 이 추가가 만든 학기는 비었으면 없앤다
+        revertAddCourse(year, term, courseId, createdSemester);
         Sentry.captureException(error);
       }
     },
-    [activePlan, focusedSemester, planCourseIds, addCourseToSemester, removeCourseFromSemester, addCourseMutation, showAddCourseToast, isGuest]
+    [activePlan, focusedSemester, planCourseIds, addCourseToSemester, revertAddCourse, addCourseMutation, showAddCourseToast, isGuest]
   );
 
   const handleSemesterFocus = useCallback(
@@ -1072,6 +1089,7 @@ export default function PlannerPage() {
     );
   }
 
+  // 저장된 학기가 있는가 — 내보내기 · 초기화를 보이는 조건 (1–4학년 기본 학기는 화면에만 있으므로 세지 않는다)
   const hasSemesters = Boolean(activePlan && activePlan.semesters.length > 0);
   const secondaryLabel = headerMajorType !== 'single' && secondaryDepartmentName
     ? `${headerMajorType === 'double' ? '복수전공' : '부전공'} ${secondaryDepartmentName}`
@@ -1097,22 +1115,31 @@ export default function PlannerPage() {
     </Link>
   );
 
-  const roadmapSemesters = activePlan?.semesters ?? [];
+  // 화면에 그릴 학기: 계획의 학기 + 계획에 없는 1–4학년 기본 학기(빈 학기). 저장은 바꾸지 않는다 —
+  // 기본 학기는 과목이 처음 들어갈 때(과목 추가 · 이동) 저장된다. planStore 는 학기 배열을 제자리에서 바꾸기도 하므로
+  // 배열 참조로 메모하지 않고 렌더마다 만든다(학기 12개 이하).
+  const roadmapSemesters = withBaseSemesters(activePlan?.semesters ?? []);
+  // 과목이 하나라도 있는가 — 없으면 로드맵 위에 시작 안내
+  const hasCourses = roadmapSemesters.some((s) => s.courses.length > 0);
   // 모바일 보는 학기 고정: 계획을 처음 읽었을 때 기본 칸(수강중·예정이 있는 학기)으로 한 번 정하고,
-  // 보던 학기가 계획에서 사라졌을 때(삭제·초기화)만 다시 고른다. 과목 상태 변경으로는 바뀌지 않는다.
+  // 보던 학기가 화면에서 사라졌을 때(5·6학년 학기 삭제 · 초기화)만 다시 고른다. 과목 상태 변경으로는 바뀌지 않는다.
+  // 아직 추가하지 않은 5·6학년 학기를 보던 중이면 그 학년이 화면의 학년 목록에서 사라졌을 때(그 학년의 마지막 학기 삭제 · 초기화) 다시 고른다.
   // (렌더 중 이전 값과 비교해 바로 고치는 방식 — 효과를 거치지 않아 잘못된 학기가 한 번도 그려지지 않는다)
-  const planKeys = activePlan ? activePlan.semesters.map((s) => `${s.year}-${s.term}`).join(',') : null;
+  const planKeys = activePlan ? roadmapSemesters.map((s) => `${s.year}-${s.term}`).join(',') : null;
   if (activePlan && planKeys !== mobileViewPlanKeys) {
     setMobileViewPlanKeys(planKeys);
     const viewKey = mobileView && `${mobileView.year}-${mobileView.term}`;
     const viewWasInPlan = !!viewKey && (mobileViewPlanKeys ?? '').split(',').includes(viewKey);
-    const viewInPlan = !!mobileView && activePlan.semesters.some((s) => sameSlot(s, mobileView));
-    if (!mobileView || (viewWasInPlan && !viewInPlan)) {
+    const viewInPlan = !!mobileView && roadmapSemesters.some((s) => sameSlot(s, mobileView));
+    const viewYearShown = !!mobileView && getDisplayYears(roadmapSemesters).includes(mobileView.year);
+    if (!mobileView || (viewWasInPlan && !viewInPlan) || !viewYearShown) {
       setMobileView(pickDefaultSlot(activePlan.semesters));
     }
   }
-  // 모바일에서 보고 있는 학기: 선택된 학기 → 보는 칸 → (첫 렌더) 기본 칸
-  const mobileSlot: SemesterSlot = focusedSemester
+  // 모바일에서 보고 있는 학기: 선택된 학기 → 보는 칸 → (첫 렌더) 기본 칸.
+  // 선택된 학기가 방금 사라졌으면(삭제 · 초기화 — 선택 해제 효과가 돌기 전 렌더) 보는 칸을 쓴다
+  const focusedShown = !!focusedSemester && roadmapSemesters.some((s) => sameSlot(s, focusedSemester));
+  const mobileSlot: SemesterSlot = focusedSemester && focusedShown
     ? { year: focusedSemester.year, term: focusedSemester.term }
     : mobileView ?? pickDefaultSlot(roadmapSemesters);
 
@@ -1267,9 +1294,9 @@ export default function PlannerPage() {
                   onFocusSemester={handleSemesterFocus}
                   onAddSlot={handleAddSlot}
                   onAddSemester={handleAddSemester}
-                  emptyNotice={!hasSemesters && (
-                    <p className="m-0 text-[14px] leading-5 text-ink-2">
-                      아직 학기가 없어요. 1학년 1학기부터 추가해 계획을 시작하세요.
+                  emptyNotice={!hasCourses && (
+                    <p data-export-ignore className="m-0 text-[14px] leading-5 text-ink-2">
+                      학기를 선택하고 과목 옆 +를 누르거나, 과목을 학기로 끌어다 놓아 계획을 시작하세요.
                     </p>
                   )}
                   {...semesterHandlers}
@@ -1323,18 +1350,18 @@ export default function PlannerPage() {
                   />
                 )}
 
-                {/* 화면 도구: 전체 학기 ↔ 학기별 보기 · 내보내기 · 초기화 */}
-                {hasSemesters && (
-                  <div data-export-ignore className="flex flex-wrap items-center justify-between gap-x-2 border-t border-line px-2 py-1">
-                    <Button variant="text" onClick={() => setMobileShowAll(!mobileShowAll)} className="h-11 text-accent">
-                      {mobileShowAll ? '학기별로 보기' : '전체 학기 보기'}
-                    </Button>
+                {/* 화면 도구: 전체 학기 ↔ 학기별 보기(기본 학기가 늘 있으므로 늘) · 내보내기 · 초기화(저장된 학기가 있을 때) */}
+                <div data-export-ignore className="flex flex-wrap items-center justify-between gap-x-2 border-t border-line px-2 py-1">
+                  <Button variant="text" onClick={() => setMobileShowAll(!mobileShowAll)} className="h-11 text-accent">
+                    {mobileShowAll ? '학기별로 보기' : '전체 학기 보기'}
+                  </Button>
+                  {hasSemesters && (
                     <div className="flex items-center gap-1">
                       {exportControl('toolbar')}
                       {resetButton('toolbar')}
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
 
                 {/* Course Catalog bottom sheet */}
                 {isCatalogSheetShown && (
@@ -1387,6 +1414,7 @@ export default function PlannerPage() {
             onClose={() => setIsAddSemesterOpen(false)}
             onAdd={handleAddSemesterSubmit}
             existingSemesters={activePlan.semesters.map(s => ({ year: s.year, term: s.term }))}
+            years={ADDABLE_YEARS}
             isLoading={addSemesterMutation.isPending}
             initialSemester={addSemesterInitial}
           />
@@ -1419,8 +1447,8 @@ export default function PlannerPage() {
             confirmLabel="초기화"
             onConfirm={handleResetPlan}
             onCancel={() => setIsResetConfirmOpen(false)}
-            // 초기화하면 학기가 없어져 '초기화' 버튼도 사라진다 → 빈 칸 '1학년 1학기 추가' 등 학기 추가
-            fallbackFocus={[focusSelector('reset-plan'), focusSelector('add-semester')]}
+            // 초기화하면 저장된 학기가 없어져 '초기화' 버튼도 사라진다 → (모바일 학기 화면) 보이는 학기의 '과목 추가' → '학기 추가'
+            fallbackFocus={[focusSelector('reset-plan'), focusSelector('semester-add-course'), focusSelector('add-semester')]}
             isLoading={resetPlanMutation.isPending}
           />
         )}

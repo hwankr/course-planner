@@ -27,9 +27,12 @@ export interface SemesterSlot {
 
 export const TERMS: Term[] = ['spring', 'fall'];
 
-/** 학기 추가 대화상자가 고를 수 있는 마지막 학년 */
+/** 학기 추가로 넣을 수 있는 마지막 학년 */
 export const MAX_YEAR = 6;
-/** 로드맵·학년 탭이 늘 보여주는 학년 수 (디자인: 1–4학년) */
+/**
+ * 처음부터 있는 학년 수 (1–4학년). 이 학년들의 1·2학기는 '기본 학기'로, 계획 데이터에 없어도 빈 학기로 보이고
+ * 삭제할 수 없다. 학기는 과목이 처음 들어갈 때 저장된다(화면 규칙 — 화면을 여는 것만으로는 저장을 바꾸지 않는다).
+ */
 export const BASE_YEARS = 4;
 
 export function termLabel(term: string) {
@@ -52,36 +55,43 @@ export function sumCredits(courses: Array<{ credits: number }>) {
   return courses.reduce((total, c) => total + c.credits, 0);
 }
 
-/**
- * 계획에 있는 마지막 학기 바로 다음 칸 (디자인 nextOf). 학기가 없으면 1학년 1학기,
- * 마지막이 6학년 2학기이면 null.
- */
-export function getNextSlot(semesters: SemesterSlot[]): SemesterSlot | null {
-  if (semesters.length === 0) return { year: 1, term: 'spring' };
-  const last = semesters.reduce((a, b) => (slotIndex(b) > slotIndex(a) ? b : a));
-  const next: SemesterSlot = last.term === 'spring' ? { year: last.year, term: 'fall' } : { year: last.year + 1, term: 'spring' };
-  return next.year <= MAX_YEAR ? next : null;
-}
-
-/** 로드맵·학년 탭에 보일 학년: 1–4학년 + 계획에 있거나 다음에 추가할 5·6학년 */
-export function getDisplayYears(semesters: SemesterSlot[]) {
-  const next = getNextSlot(semesters);
-  const maxYear = Math.min(
-    MAX_YEAR,
-    Math.max(BASE_YEARS, ...semesters.map((s) => s.year), next?.year ?? 0)
-  );
-  return Array.from({ length: maxYear }, (_, i) => i + 1);
+/** 1–4학년의 1·2학기 (기본 학기) */
+export function isBaseSlot({ year }: SemesterSlot) {
+  return year >= 1 && year <= BASE_YEARS;
 }
 
 /**
- * 비어 있는 칸의 종류.
- * - add: 다음 칸이거나 계획 중간의 빈 칸 → '추가' 버튼 (학기 추가 대화상자를 그 학기로 연다)
- * - later: 다음 칸보다 뒤 → 자리 표시만 (디자인 isLater)
+ * 화면에 그릴 학기 목록: 계획에 있는 학기 + 계획에 없는 기본 학기(빈 학기), 학기 순서대로.
+ * 계획에 있는 학기는 그 객체를 그대로 쓴다(과목·상태가 그대로 보이게). 저장된 계획은 바꾸지 않는다.
  */
-export function getEmptySlotKind(slot: SemesterSlot, semesters: SemesterSlot[]): 'add' | 'later' {
-  const next = getNextSlot(semesters);
-  if (!next) return 'add';
-  return slotIndex(slot) <= slotIndex(next) ? 'add' : 'later';
+export function withBaseSemesters(semesters: readonly RoadmapSemester[]): RoadmapSemester[] {
+  const filled = [...semesters];
+  for (let year = 1; year <= BASE_YEARS; year++) {
+    for (const term of TERMS) {
+      if (!semesters.some((s) => s.year === year && s.term === term)) filled.push({ year, term, courses: [] });
+    }
+  }
+  return filled.sort((a, b) => slotIndex(a) - slotIndex(b));
+}
+
+/**
+ * 학기 추가로 넣을 수 있는 학기: 4학년 뒤(5·6학년)의 1·2학기 중 계획에 아직 없는 것, 학기 순서대로.
+ * 순서 제한은 없다(6학년 1학기를 5학년보다 먼저 넣어도 된다).
+ */
+export function getAddableSlots(semesters: readonly SemesterSlot[]): SemesterSlot[] {
+  const slots: SemesterSlot[] = [];
+  for (let year = BASE_YEARS + 1; year <= MAX_YEAR; year++) {
+    for (const term of TERMS) {
+      if (!semesters.some((s) => s.year === year && s.term === term)) slots.push({ year, term });
+    }
+  }
+  return slots;
+}
+
+/** 로드맵 열 · 학년 필터 · 모바일 학년 세그먼트에 보일 학년: 1–4학년은 늘, 5·6학년은 그 학년의 학기가 계획에 있을 때만 */
+export function getDisplayYears(semesters: readonly SemesterSlot[]) {
+  const extra = semesters.map((s) => s.year).filter((year) => year > BASE_YEARS && year <= MAX_YEAR);
+  return Array.from(new Set([...Array.from({ length: BASE_YEARS }, (_, i) => i + 1), ...extra])).sort((a, b) => a - b);
 }
 
 /** 학기 상태 한 단어 (디자인 stateOf): 이수 · 수강중 · 재수강 있음 · 예정, 과목이 없으면 null */
@@ -93,13 +103,18 @@ export function getSemesterState(courses: Array<{ status: CourseStatus }>) {
   return '예정';
 }
 
-/** 학년 머리줄 메타: "24학점 · 수강중 15 · 예정 9" / "21학점 · 모두 이수" / 학기가 없으면 "아직 계획 없음" */
+/** 학년에 과목이 하나라도 있는가 — 없으면 학년 머리를 흐리게("아직 계획 없음") 그린다 */
+export function yearHasCourses(semesters: readonly RoadmapSemester[]) {
+  return semesters.some((s) => s.courses.length > 0);
+}
+
+/** 학년 머리줄 메타: "24학점 · 수강중 15 · 예정 9" / "21학점 · 모두 이수" / 과목이 하나도 없으면 "아직 계획 없음" */
 export function getYearMeta(semesters: RoadmapSemester[]) {
-  if (semesters.length === 0) return '아직 계획 없음';
   const courses = semesters.flatMap((s) => s.courses);
+  if (courses.length === 0) return '아직 계획 없음';
   const sum = (status: CourseStatus) => sumCredits(courses.filter((c) => c.status === status));
   const parts = [`${sumCredits(courses)}학점`];
-  if (courses.length > 0 && courses.every((c) => c.status === 'completed')) {
+  if (courses.every((c) => c.status === 'completed')) {
     parts.push('모두 이수');
   } else {
     const enrolled = sum('enrolled');
@@ -114,15 +129,16 @@ export function getYearMeta(semesters: RoadmapSemester[]) {
 
 /**
  * 모바일에서 처음 보여줄 학기: 수강중 과목이 있는 마지막 학기 → 예정 과목이 있는 첫 학기 →
- * 계획의 마지막 학기 → 1학년 1학기.
+ * 과목이 있는 마지막 학기 → 1학년 1학기. (빈 학기는 고르지 않는다 — 빈 계획이면 1학년 1학기)
  */
-export function pickDefaultSlot(semesters: RoadmapSemester[]): SemesterSlot {
+export function pickDefaultSlot(semesters: readonly RoadmapSemester[]): SemesterSlot {
   const sorted = [...semesters].sort((a, b) => slotIndex(a) - slotIndex(b));
   const enrolled = sorted.filter((s) => s.courses.some((c) => c.status === 'enrolled'));
   if (enrolled.length > 0) return pick(enrolled[enrolled.length - 1]);
   const planned = sorted.find((s) => s.courses.some((c) => c.status === 'planned'));
   if (planned) return pick(planned);
-  if (sorted.length > 0) return pick(sorted[sorted.length - 1]);
+  const withCourses = sorted.filter((s) => s.courses.length > 0);
+  if (withCourses.length > 0) return pick(withCourses[withCourses.length - 1]);
   return { year: 1, term: 'spring' };
 }
 

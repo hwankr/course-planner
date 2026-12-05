@@ -10,37 +10,41 @@ import { usePlanStore } from '@/stores/planStore';
 import { cn } from '@/lib/utils';
 import type { Term } from '@/types';
 import {
-  MAX_YEAR,
   TERMS,
+  getAddableSlots,
   getDisplayYears,
-  getEmptySlotKind,
   getYearMeta,
+  isBaseSlot,
   sameSlot,
   semesterTitle,
   termLabel,
+  yearHasCourses,
   type CourseStatus,
   type RoadmapSemester,
   type SemesterSlot,
 } from '../_lib/roadmap';
 
-// Main(≥1024) · 태블릿(768–1023) 로드맵: 학년 열(위 2px 선 머리) 안에 1·2학기 패널 두 칸.
-// 학기 패널은 SemesterColumn(roadmap), 아직 없는 학기는 '추가' 점선 칸(다음 학기·중간 빈 학기) 또는 자리 표시(그 뒤).
+// Main(≥1024) · 태블릿(768–1023) 로드맵: 학년 열(위 2px 선 머리) 안에 1·2학기 패널 두 칸. 학년 열은 한 행에 둘씩(같은 폭).
+// 학기 패널은 SemesterColumn(roadmap). 1–4학년의 1·2학기(기본 학기)는 계획에 없어도 빈 학기 패널로 그린다(semesters 에 채워져 온다).
+// 5·6학년은 학기 추가로 넣은 학기가 있을 때만 열이 생기고, 그 학년의 없는 학기는 '추가' 점선 칸(내보내기에서는 자리 표시)이다.
 
 interface PlannerRoadmapProps {
+  /** 화면에 그릴 학기 — 계획의 학기 + 빈 기본 학기(withBaseSemesters) */
   semesters: RoadmapSemester[];
   focusedSemester: SemesterSlot | null;
   yearFilter: number | null;
   onYearFilterChange: (year: number | null) => void;
   onFocusSemester: (year: number, term: Term) => void;
   onRemoveCourse: (year: number, term: Term, courseId: string) => void;
+  /** 학기 삭제 — 5·6학년 학기만 (1–4학년 기본 학기는 삭제가 없다) */
   onDeleteSemester: (year: number, term: Term) => void;
   onClearSemester: (year: number, term: Term) => void;
   onStatusChange: (courseId: string, status: CourseStatus) => void;
-  /** 빈 학기 칸의 '추가' — 학기 추가 대화상자를 그 학기로 연다 */
+  /** 5·6학년 열의 빈 학기 칸 '추가' — 학기 추가 대화상자를 그 학기로 연다 */
   onAddSlot: (slot: SemesterSlot) => void;
-  /** 보이는 칸에 '추가'가 없는데 추가할 학기가 남았을 때(예: 두 학기가 다 있는 학년 필터) 필터 옆 '학기 추가' */
+  /** 필터 옆 '학기 추가' — 5·6학년 중 넣을 수 있는 학기가 남아 있는 동안 늘 보인다 */
   onAddSemester?: () => void;
-  /** 아직 학기가 하나도 없을 때의 안내 (빈 계획) */
+  /** 과목이 하나도 없을 때의 시작 안내 */
   emptyNotice?: React.ReactNode;
 }
 
@@ -69,18 +73,10 @@ export const PlannerRoadmap = forwardRef<HTMLElement, PlannerRoadmapProps>(funct
   ref
 ) {
   const isExporting = usePlanStore((s) => s.isExporting);
-  const plannedYears = Array.from(new Set(semesters.map((s) => s.year))).sort((a, b) => a - b);
-  const tabs: Array<number | null> = [null, ...plannedYears];
-  const years = yearFilter ? [yearFilter] : getDisplayYears(semesters);
-  const hasSemester = (year: number, term: Term) => semesters.some((s) => s.year === year && s.term === term);
-  // 보이는 학년 열에 빈 칸 '추가'가 하나도 없고, 1–6학년 중 추가할 학기가 남았으면 필터 옆에 '학기 추가'를 둔다
-  const hasVisibleAddSlot = years.some((year) =>
-    TERMS.some((term) => !hasSemester(year, term) && getEmptySlotKind({ year, term }, semesters) === 'add')
-  );
-  const hasAddableSemester = Array.from({ length: MAX_YEAR }, (_, i) => i + 1).some((year) =>
-    TERMS.some((term) => !hasSemester(year, term))
-  );
-  const showAddSemester = !!onAddSemester && !hasVisibleAddSlot && hasAddableSemester;
+  const displayYears = getDisplayYears(semesters);
+  const tabs: Array<number | null> = [null, ...displayYears];
+  const years = yearFilter ? [yearFilter] : displayYears;
+  const showAddSemester = !!onAddSemester && getAddableSlots(semesters).length > 0;
 
   return (
     <section
@@ -93,49 +89,40 @@ export const PlannerRoadmap = forwardRef<HTMLElement, PlannerRoadmapProps>(funct
     >
       {/* 학년 필터 + 조작 안내 */}
       <div data-export-ignore className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
-        {(plannedYears.length > 0 || showAddSemester) && (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-2.5">
-            {plannedYears.length > 0 && (
-              <div role="group" aria-label="학년 필터" className="inline-flex flex-wrap gap-1">
-                {tabs.map((y) => (
-                  <FilterChip key={y ?? 'all'} active={yearFilter === y} onClick={() => onYearFilterChange(y)}>
-                    {y ? `${y}학년` : '전체'}
-                  </FilterChip>
-                ))}
-              </div>
-            )}
-            {showAddSemester && (
-              // 빈 칸 '추가'와 같은 점선 · Accent 글자 (높이는 필터 칩과 같은 34px)
-              <button
-                type="button"
-                onClick={onAddSemester}
-                {...focusTarget('add-semester')}
-                className="inline-flex h-[34px] shrink-0 cursor-pointer items-center gap-1 rounded-[8px] border-[1.5px] border-dashed border-control px-3 text-[13px] font-semibold text-accent hover:bg-fill hover:text-accent-hover"
-              >
-                <Plus aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.25} />
-                학기 추가
-              </button>
-            )}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-2.5">
+          <div role="group" aria-label="학년 필터" className="inline-flex flex-wrap gap-1">
+            {tabs.map((y) => (
+              <FilterChip key={y ?? 'all'} active={yearFilter === y} onClick={() => onYearFilterChange(y)}>
+                {y ? `${y}학년` : '전체'}
+              </FilterChip>
+            ))}
           </div>
-        )}
+          {showAddSemester && (
+            // 빈 칸 '추가'와 같은 점선 · Accent 글자 (높이는 필터 칩과 같은 34px)
+            <button
+              type="button"
+              onClick={onAddSemester}
+              {...focusTarget('add-semester')}
+              className="inline-flex h-[34px] shrink-0 cursor-pointer items-center gap-1 rounded-[8px] border-[1.5px] border-dashed border-control px-3 text-[13px] font-semibold text-accent hover:bg-fill hover:text-accent-hover"
+            >
+              <Plus aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.25} />
+              학기 추가
+            </button>
+          )}
+        </div>
         <span className="text-[13px] leading-[18px] text-ink-2">학기 이름을 누르면 선택, 과목 블록을 누르면 예정 ↔ 이수</span>
       </div>
 
       {emptyNotice}
 
-      {/* 학년 열 */}
-      <div className="flex flex-wrap items-start gap-x-3 gap-y-6">
+      {/* 학년 열: '전체'는 한 행에 두 학년(같은 폭 두 칸 — 1·2학년 / 3·4학년 / 5·6학년, 홀수면 마지막 학년은 왼쪽 한 칸),
+          학년 필터로 한 학년을 고르면 그 학년만 전체 폭. 문서 순서가 화면 순서(1행 → 2행)와 같다. */}
+      <div className={cn('grid items-start gap-x-3 gap-y-6', yearFilter ? 'grid-cols-1' : 'grid-cols-2')}>
         {years.map((year) => {
           const yearSemesters = semesters.filter((s) => s.year === year);
-          const started = yearSemesters.length > 0;
+          const started = yearHasCourses(yearSemesters);
           return (
-            <div
-              key={year}
-              className={cn(
-                'flex min-w-0 flex-col gap-1.5',
-                started || years.length === 1 ? 'flex-[1_1_196px]' : 'flex-[0.62_1_128px]'
-              )}
-            >
+            <div key={year} className="flex min-w-0 flex-col gap-1.5">
               <div
                 className={cn(
                   'flex flex-wrap items-baseline gap-x-2 gap-y-1 border-b-2 pb-2',
@@ -164,15 +151,15 @@ export const PlannerRoadmap = forwardRef<HTMLElement, PlannerRoadmapProps>(funct
                         isFocused={sameSlot(focusedSemester, semester)}
                         onFocus={() => onFocusSemester(semester.year, semester.term)}
                         onRemoveCourse={(courseId) => onRemoveCourse(semester.year, semester.term, courseId)}
-                        onDelete={() => onDeleteSemester(semester.year, semester.term)}
+                        onDelete={isBaseSlot(semester) ? undefined : () => onDeleteSemester(semester.year, semester.term)}
                         onClear={() => onClearSemester(semester.year, semester.term)}
                         onStatusChange={onStatusChange}
                       />
                     );
                   }
+                  // 5·6학년 열의 없는 학기: '추가' (내보내기 결과물에는 조작 대신 자리 표시)
                   const slot = { year, term };
-                  const kind = isExporting ? 'later' : getEmptySlotKind(slot, semesters);
-                  return kind === 'add' ? (
+                  return !isExporting ? (
                     <button
                       key={term}
                       type="button"
@@ -201,9 +188,14 @@ export const PlannerRoadmap = forwardRef<HTMLElement, PlannerRoadmapProps>(funct
         })}
       </div>
 
-      {/* 범례: 이수구분 색 · 상태 표시 */}
+      {/* 범례: 이수구분 색 · 상태 표시.
+          내보내기 캡처(html-to-image)는 계산된 폭을 그대로 옮겨 그리므로, 항목 폭에 꼭 맞춘 목록은 결과물에서 마지막 항목이
+          다음 줄로 밀려 아래 목록과 겹친다. 캡처 중에는 목록 안에서 줄을 바꾸지 않는다(캡처 폭 ≥768 에서 한 줄에 들어간다). */}
       <div className="mt-auto flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line pt-3.5">
-        <ul aria-label="이수구분 색" className="m-0 flex list-none flex-wrap gap-x-3.5 gap-y-1.5 p-0">
+        <ul
+          aria-label="이수구분 색"
+          className={cn('m-0 flex list-none gap-x-3.5 gap-y-1.5 p-0', isExporting ? 'flex-nowrap' : 'flex-wrap')}
+        >
           {CATEGORY_ORDER.map((category) => (
             <li key={category} className="inline-flex items-center gap-1.5 text-[12px] leading-4 text-ink-2">
               <CategoryDot category={category} />
@@ -212,7 +204,10 @@ export const PlannerRoadmap = forwardRef<HTMLElement, PlannerRoadmapProps>(funct
             </li>
           ))}
         </ul>
-        <ul aria-label="상태 표시" className="m-0 flex list-none flex-wrap gap-x-3.5 gap-y-1.5 p-0">
+        <ul
+          aria-label="상태 표시"
+          className={cn('m-0 flex list-none gap-x-3.5 gap-y-1.5 p-0', isExporting ? 'flex-nowrap' : 'flex-wrap')}
+        >
           {STATUS_LEGEND.map(({ status, label }) => (
             <li key={status} className="inline-flex items-center gap-1.5 text-[12px] leading-4 text-ink-2">
               <span aria-hidden="true" className={cn('h-3 w-5 rounded-[4px] bg-surface', COURSE_STATE_CLASS[status].box)} />
