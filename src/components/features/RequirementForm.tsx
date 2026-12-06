@@ -327,7 +327,7 @@ export function RequirementForm({ initialData, onSubmit, onCancel, isLoading, on
         fillOrKeep(data.minorCredits, setMinorCredits);
         fillCoreMin(data.minorRequiredMin, setMinorRequiredMin);
         fillOrKeep(data.minorPrimaryMajorMin, setMinorPrimaryMajorMin);
-        setLoadMessage('학과 기준표에서 불러왔습니다. 수정할 수 있습니다.');
+        setLoadMessage('학과 기준표에서 불러왔어요. 수정할 수 있어요.');
       }
     } catch {
       // Silently fail - user can manually enter values
@@ -409,7 +409,7 @@ export function RequirementForm({ initialData, onSubmit, onCancel, isLoading, on
             </fieldset>
           ) : (
             <p className="m-0 text-[13px] leading-[18px] text-ink-2">
-              단일전공으로 설정되어 있습니다.{' '}
+              단일전공으로 설정되어 있어요.{' '}
               <Link href="/profile" className="font-semibold text-accent underline-offset-2 hover:text-accent-hover hover:underline">
                 복수전공/부전공은 프로필에서 변경하세요.
               </Link>
@@ -476,8 +476,8 @@ export function RequirementForm({ initialData, onSubmit, onCancel, isLoading, on
             <Notice tone="accent" role="status" className="flex flex-col items-start gap-1.5">
               <span>
                 {priorCutoff === ''
-                  ? <>계획에 &lsquo;이수&rsquo; 과목이 있습니다. 해당 학기가 기이수(성적표)에 이미 반영되어 있다면, 기준 학기를 설정해야 중복 합산되지 않습니다.</>
-                  : <>기이수 학점을 수정했습니다. 성적표에 새로 반영된 학기가 있다면 기준 학기도 함께 올려주세요.</>}
+                  ? <>계획에 &lsquo;이수&rsquo; 과목이 있어요. 해당 학기가 기이수(성적표)에 이미 반영되어 있다면, 기준 학기를 설정해야 중복 합산되지 않아요.</>
+                  : <>기이수 학점을 수정했어요. 성적표에 새로 반영된 학기가 있다면 기준 학기도 함께 올려주세요.</>}
               </span>
               <Button
                 type="button"
@@ -507,7 +507,7 @@ export function RequirementForm({ initialData, onSubmit, onCancel, isLoading, on
                 ))}
               </Select>
               <p id={`${cutoffSelectId}-desc`} className="mt-1.5 mb-0 text-[12px] leading-4 text-ink-2">
-                선택한 학기까지 계획에 &lsquo;이수&rsquo;로 표시한 과목은 기이수 학점에 이미 포함된 것으로 보고 중복 합산하지 않습니다.
+                선택한 학기까지 계획에 &lsquo;이수&rsquo;로 표시한 과목은 기이수 학점에 이미 포함된 것으로 보고 중복 합산하지 않아요.
               </p>
             </div>
           )}

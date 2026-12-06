@@ -18,7 +18,7 @@ interface RouteParams {
   params: Promise<{ id: string }>;
 }
 
-const INVALID_CURRENT_SEMESTER = '수강 중인 학기가 올바르지 않습니다.';
+const INVALID_CURRENT_SEMESTER = '수강 중인 학기가 올바르지 않아요.';
 
 // 본문 = CurrentSemester: { kind: 'semester', year: 1–6, term } 또는 { kind: 'done' }
 const currentSemesterSchema = z.discriminatedUnion(
@@ -39,7 +39,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     const session = await getServerSession(authOptions);
     if (!session) {
       return NextResponse.json(
-        { success: false, error: '로그인이 필요합니다.' },
+        { success: false, error: '로그인이 필요해요.' },
         { status: 401 }
       );
     }
@@ -51,13 +51,13 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     const existingPlan = await planService.findById(id);
     if (!existingPlan) {
       return NextResponse.json(
-        { success: false, error: '계획을 찾을 수 없습니다.' },
+        { success: false, error: '계획을 찾을 수 없어요.' },
         { status: 404 }
       );
     }
     if (existingPlan.user.toString() !== session.user.id) {
       return NextResponse.json(
-        { success: false, error: '접근 권한이 없습니다.' },
+        { success: false, error: '접근 권한이 없어요.' },
         { status: 403 }
       );
     }
@@ -69,7 +69,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     const updatedPlan = await planService.setCurrentSemester(id, currentSemester);
     if (!updatedPlan) {
       return NextResponse.json(
-        { success: false, error: '계획을 찾을 수 없습니다.' },
+        { success: false, error: '계획을 찾을 수 없어요.' },
         { status: 404 }
       );
     }
@@ -77,7 +77,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     return NextResponse.json({
       success: true,
       data: updatedPlan,
-      message: '수강 중인 학기가 저장되었습니다.',
+      message: '수강 중인 학기가 저장됐어요.',
     });
   } catch (error) {
     if (error instanceof PlanInputError) {
@@ -91,7 +91,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     }
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '수강 중인 학기를 저장하지 못했습니다.' },
+      { success: false, error: '수강 중인 학기를 저장하지 못했어요.' },
       { status: 500 }
     );
   }

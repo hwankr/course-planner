@@ -20,7 +20,7 @@ export async function POST(request: Request) {
   try {
     const session = await getServerSession(authOptions);
     if (!session || !(await isActiveAdminSession(session))) {
-      return NextResponse.json({ success: false, error: '관리자 권한이 필요합니다.' }, { status: 403 });
+      return NextResponse.json({ success: false, error: '관리자 권한이 필요해요.' }, { status: 403 });
     }
     const body = schema.parse(await request.json());
     await feedbackService.markAsReadByAdmin('ids' in body ? body.ids : undefined);
@@ -28,6 +28,6 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof z.ZodError) return NextResponse.json({ success: false, error: '읽음 처리할 항목을 확인해주세요.' }, { status: 400 });
     Sentry.captureException(error);
-    return NextResponse.json({ success: false, error: '읽음 처리에 실패했습니다.' }, { status: 500 });
+    return NextResponse.json({ success: false, error: '읽음 처리에 실패했어요.' }, { status: 500 });
   }
 }

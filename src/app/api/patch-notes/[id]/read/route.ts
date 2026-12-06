@@ -21,7 +21,7 @@ export async function POST(request: Request, { params }: RouteParams) {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
       return NextResponse.json(
-        { success: false, error: '로그인이 필요합니다.' },
+        { success: false, error: '로그인이 필요해요.' },
         { status: 401 }
       );
     }
@@ -31,11 +31,11 @@ export async function POST(request: Request, { params }: RouteParams) {
 
     await patchNoteService.markAsRead(session.user.id, id);
 
-    return NextResponse.json({ success: true, message: '읽음 처리되었습니다.' });
+    return NextResponse.json({ success: true, message: '읽음 처리됐어요.' });
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '읽음 처리에 실패했습니다.' },
+      { success: false, error: '읽음 처리에 실패했어요.' },
       { status: 500 }
     );
   }

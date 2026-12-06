@@ -13,7 +13,7 @@ const academicEventSchema = new Schema<IAcademicEventDocument>(
   {
     title: {
       type: String,
-      required: [true, '일정 제목은 필수입니다.'],
+      required: [true, '일정 제목은 필수예요.'],
       trim: true,
     },
     description: {
@@ -22,7 +22,7 @@ const academicEventSchema = new Schema<IAcademicEventDocument>(
     },
     startDate: {
       type: Date,
-      required: [true, '시작 날짜는 필수입니다.'],
+      required: [true, '시작 날짜는 필수예요.'],
     },
     endDate: {
       type: Date,

@@ -97,7 +97,7 @@ const ADDABLE_YEARS = Array.from({ length: MAX_YEAR - BASE_YEARS }, (_, i) => BA
 async function fetchMyProfile(): Promise<{ enrollmentYear?: number }> {
   const res = await fetch('/api/users/me');
   const result: ApiResponse<{ enrollmentYear?: number }> = await res.json();
-  if (!result.success || !result.data) throw new Error(result.error || '사용자 정보를 불러올 수 없습니다.');
+  if (!result.success || !result.data) throw new Error(result.error || '사용자 정보를 불러올 수 없어요.');
   return result.data;
 }
 
@@ -254,7 +254,7 @@ export default function PlannerPage() {
         return true;
       } catch (error) {
         useToastStore.getState().addToast({
-          message: error instanceof Error ? `저장되지 않음: ${error.message}` : '수강 중인 학기가 저장되지 않았습니다. 다시 시도해주세요.',
+          message: error instanceof Error ? `저장되지 않음: ${error.message}` : '수강 중인 학기가 저장되지 않았어요. 다시 시도해주세요.',
           type: 'warning',
           duration: 5000,
         });
@@ -697,7 +697,7 @@ export default function PlannerPage() {
       await resetPlanMutation.mutateAsync(activePlan.id);
       setIsResetConfirmOpen(false);
       useToastStore.getState().addToast({
-        message: '계획이 초기화되었습니다.',
+        message: '계획이 초기화됐어요.',
         type: 'info',
         duration: 3000,
       });
@@ -852,7 +852,7 @@ export default function PlannerPage() {
             }
             showAddCourseToast(optimisticCourse, destInfo.year, destInfo.term, draggableId);
           } catch (error) {
-            useToastStore.getState().addToast({ message: error instanceof Error ? `저장되지 않음: ${error.message}` : '과목이 저장되지 않았습니다. 다시 시도해주세요.', type: 'warning', duration: 5000 });
+            useToastStore.getState().addToast({ message: error instanceof Error ? `저장되지 않음: ${error.message}` : '과목이 저장되지 않았어요. 다시 시도해주세요.', type: 'warning', duration: 5000 });
             // Rollback: 그 학기에 아직 있는 과목만 빼고(이미 되돌린 과목은 그대로), 이 추가가 만든 학기는 비었으면 없앤다
             revertAddCourse(destInfo.year, destInfo.term, draggableId, createdSemester);
             Sentry.captureException(error);
@@ -1115,7 +1115,7 @@ export default function PlannerPage() {
         }
         showAddCourseToast(optimisticCourse, year, term, courseId);
       } catch (error) {
-        useToastStore.getState().addToast({ message: error instanceof Error ? `저장되지 않음: ${error.message}` : '과목이 저장되지 않았습니다. 다시 시도해주세요.', type: 'warning', duration: 5000 });
+        useToastStore.getState().addToast({ message: error instanceof Error ? `저장되지 않음: ${error.message}` : '과목이 저장되지 않았어요. 다시 시도해주세요.', type: 'warning', duration: 5000 });
         // Rollback: 그 학기에 아직 있는 과목만 빼고(이미 되돌린 과목은 그대로), 이 추가가 만든 학기는 비었으면 없앤다
         revertAddCourse(year, term, courseId, createdSemester);
         Sentry.captureException(error);
@@ -1154,7 +1154,7 @@ export default function PlannerPage() {
         // 화면은 훅이 요청 전 상태로 되돌린다
         Sentry.captureException(error);
         useToastStore.getState().addToast({
-          message: error instanceof Error ? `저장되지 않음: ${error.message}` : '과목 상태가 저장되지 않았습니다. 다시 시도해주세요.',
+          message: error instanceof Error ? `저장되지 않음: ${error.message}` : '과목 상태가 저장되지 않았어요. 다시 시도해주세요.',
           type: 'warning',
           duration: 5000,
         });
@@ -1186,7 +1186,7 @@ export default function PlannerPage() {
   if (planError) {
     return (
       <div data-main-flush role="alert" className="flex min-h-[400px] flex-col items-center justify-center gap-4 px-5 text-center">
-        <p className="m-0 text-[15px] font-medium text-negative-strong">계획을 불러오는데 실패했습니다.</p>
+        <p className="m-0 text-[15px] font-medium text-negative-strong">계획을 불러오는데 실패했어요.</p>
         <Button size="lg" onClick={() => window.location.reload()}>다시 시도</Button>
       </div>
     );
@@ -1259,7 +1259,7 @@ export default function PlannerPage() {
         onClick={() => {
           if (isGuest) {
             useToastStore.getState().addToast({
-              message: '로그인 후 이용할 수 있는 기능입니다.',
+              message: '로그인 후 이용할 수 있는 기능이에요.',
               type: 'info',
               duration: 3000,
             });
@@ -1591,7 +1591,7 @@ export default function PlannerPage() {
           <ConfirmDialog
             idPrefix="reset-plan"
             title="계획을 초기화할까요?"
-            description="모든 학기와 과목이 삭제됩니다."
+            description="모든 학기와 과목이 삭제돼요."
             confirmLabel="초기화"
             onConfirm={handleResetPlan}
             onCancel={() => setIsResetConfirmOpen(false)}

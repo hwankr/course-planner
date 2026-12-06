@@ -330,10 +330,10 @@ export default function OnboardingPage() {
     try {
       // Fetch the selected primary track independently from the secondary department.
       const primaryRes = await fetch(`/api/department-requirements?college=${encodeURIComponent(selectedDept.college!)}&departmentName=${encodeURIComponent(selectedDept.name)}&majorType=${majorType}&track=primary&year=${year}`);
-      if (!primaryRes.ok) throw new Error('학과 기준표를 불러오지 못했습니다.');
+      if (!primaryRes.ok) throw new Error('학과 기준표를 불러오지 못했어요.');
       if (primaryRes.ok) {
         const { data: primaryData } = await primaryRes.json();
-        if (!primaryData) throw new Error('학과 기준표가 없습니다.');
+        if (!primaryData) throw new Error('학과 기준표가 없어요.');
         fillOrKeep(primaryData.totalCredits, setTotalCredits);
         fillOrKeep(primaryData.generalCredits, setGeneralCredits);
         fillOrKeep(primaryData.primaryMajorCredits, setPrimaryMajorCredits);
@@ -348,7 +348,7 @@ export default function OnboardingPage() {
           const secondaryRes = await fetch(`/api/department-requirements?college=${encodeURIComponent(secondaryDept.college!)}&departmentName=${encodeURIComponent(secondaryDept.name)}&majorType=${majorType}&year=${year}`);
           if (secondaryRes.ok) {
             const { data: secData } = await secondaryRes.json();
-            if (!secData) throw new Error('학과 기준표가 없습니다.');
+            if (!secData) throw new Error('학과 기준표가 없어요.');
             if (majorType === 'double') {
               fillOrKeep(secData.secondaryMajorCredits, setSecondaryMajorCredits);
               fillCoreMin(secData.secondaryMajorRequiredMin, setSecondaryMajorRequiredMin);
@@ -360,7 +360,7 @@ export default function OnboardingPage() {
         }
       }
 
-      setAutoFillMessage('학과 기준표에서 불러왔습니다. 수정할 수 있습니다.');
+      setAutoFillMessage('학과 기준표에서 불러왔어요. 수정할 수 있어요.');
     } catch {
       // Silently fail - user can manually input
     }
@@ -517,7 +517,7 @@ export default function OnboardingPage() {
       await updateSession();
       router.push('/planner');
     } catch (err) {
-      setServerError(err instanceof Error ? err.message : '오류가 발생했습니다.');
+      setServerError(err instanceof Error ? err.message : '오류가 발생했어요.');
     }
   };
 
@@ -656,7 +656,7 @@ export default function OnboardingPage() {
                 </div>
                 {majorType !== 'single' && (
                   <p className={cn(fieldHelperClass(), 'mt-0')}>
-                    {majorType === 'double' ? '복수전공' : '부전공'}을 선택했습니다. 해제하려면 다시 클릭하세요.
+                    {majorType === 'double' ? '복수전공' : '부전공'}을 선택했어요. 해제하려면 다시 클릭하세요.
                   </p>
                 )}
               </div>
@@ -730,11 +730,11 @@ export default function OnboardingPage() {
             {majorType !== 'single' && (
               <Notice size="md">
                 <p className="m-0 font-semibold text-ink">
-                  {majorType === 'double' ? '복수전공' : '부전공'}을 선택하셨습니다
+                  {majorType === 'double' ? '복수전공' : '부전공'}을 선택했어요
                 </p>
                 <p className="m-0 mt-1 text-[13px] leading-[19px]">
                   이수 기준이 변경되므로 졸업 요건을 직접 확인하고 설정해주세요.
-                  아래 값은 학과 기준표에서 자동으로 불러온 것이며, 실제와 다를 수 있습니다.
+                  아래 값은 학과 기준표에서 자동으로 불러온 것이며, 실제와 다를 수 있어요.
                 </p>
               </Notice>
             )}

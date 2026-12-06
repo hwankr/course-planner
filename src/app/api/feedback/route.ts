@@ -28,7 +28,7 @@ const feedbackSchema = z.object({
   content: z
     .string()
     .min(5, '피드백 내용은 최소 5자 이상 입력해주세요.')
-    .max(2000, '피드백 내용은 2000자를 초과할 수 없습니다.'),
+    .max(2000, '피드백 내용은 2000자를 초과할 수 없어요.'),
   email: z.string().email('유효한 이메일 주소를 입력해주세요.').optional().or(z.literal('')),
 });
 
@@ -37,7 +37,7 @@ export async function GET(request: Request) {
     const session = await getServerSession(authOptions);
     if (!session || !(await isActiveAdminSession(session))) {
       return NextResponse.json(
-        { success: false, error: '관리자 권한이 필요합니다.' },
+        { success: false, error: '관리자 권한이 필요해요.' },
         { status: 403 }
       );
     }
@@ -61,7 +61,7 @@ export async function GET(request: Request) {
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '피드백 목록을 불러오는데 실패했습니다.' },
+      { success: false, error: '피드백 목록을 불러오는데 실패했어요.' },
       { status: 500 }
     );
   }
@@ -71,7 +71,7 @@ export async function POST(request: Request) {
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
-      return NextResponse.json({ success: false, error: '로그인이 필요합니다.' }, { status: 401 });
+      return NextResponse.json({ success: false, error: '로그인이 필요해요.' }, { status: 401 });
     }
     // Rate limiting
     const clientIp = getClientIp(request);
@@ -85,7 +85,7 @@ export async function POST(request: Request) {
     const contentLength = parseInt(request.headers.get('content-length') || '0');
     if (contentLength > 100 * 1024) { // 100KB limit for this endpoint
       return NextResponse.json(
-        { success: false, error: '요청 데이터가 너무 큽니다.' },
+        { success: false, error: '요청 데이터가 너무 커요.' },
         { status: 413 }
       );
     }
@@ -108,7 +108,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         success: true,
-        message: '피드백이 성공적으로 제출되었습니다. 소중한 의견 감사합니다!',
+        message: '피드백이 성공적으로 제출됐어요. 소중한 의견 감사해요!',
       },
       { status: 201 }
     );
@@ -122,7 +122,7 @@ export async function POST(request: Request) {
 
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '피드백 제출에 실패했습니다.' },
+      { success: false, error: '피드백 제출에 실패했어요.' },
       { status: 500 }
     );
   }

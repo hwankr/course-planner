@@ -357,10 +357,10 @@ export default function CalendarPage() {
   const handleDeleteEvent = async (id: string) => {
     try {
       await deleteMutation.mutateAsync(id);
-      addToast({ type: 'success', message: '일정이 삭제되었습니다.' });
+      addToast({ type: 'success', message: '일정이 삭제됐어요.' });
       setSelectedEventId((prev) => (prev === id ? null : prev));
     } catch {
-      addToast({ type: 'warning', message: '일정 삭제에 실패했습니다.' });
+      addToast({ type: 'warning', message: '일정 삭제에 실패했어요.' });
     } finally {
       setDeleteTarget((prev) => (prev?._id === id ? null : prev));
     }
@@ -403,16 +403,16 @@ export default function CalendarPage() {
     try {
       if (editingEvent) {
         await updateMutation.mutateAsync({ id: editingEvent._id, data: input });
-        addToast({ type: 'success', message: '일정이 수정되었습니다.' });
+        addToast({ type: 'success', message: '일정이 수정됐어요.' });
       } else {
         await createMutation.mutateAsync(input);
-        addToast({ type: 'success', message: '일정이 추가되었습니다.' });
+        addToast({ type: 'success', message: '일정이 추가됐어요.' });
       }
       if (isSameFormOpen()) closeEventForm();
     } catch {
       // 보낸 폼이 이미 닫혔으면(취소 뒤 늦은 실패) 열려 있는 다른 폼 대신 토스트로 알린다
-      if (isSameFormOpen()) setFormError({ message: '일정 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.' });
-      else addToast({ type: 'warning', message: '일정 저장에 실패했습니다.' });
+      if (isSameFormOpen()) setFormError({ message: '일정 저장에 실패했어요. 잠시 후 다시 시도해 주세요.' });
+      else addToast({ type: 'warning', message: '일정 저장에 실패했어요.' });
     } finally {
       setSavingFormId((prev) => (prev === formId ? null : prev));
     }
@@ -471,7 +471,7 @@ export default function CalendarPage() {
 
       {isError && (
         <Notice tone="negative" role="alert" className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
-          <span>일정을 불러오지 못했습니다</span>
+          <span>일정을 불러오지 못했어요</span>
           <Button
             variant="outline"
             size="sm"
@@ -685,7 +685,7 @@ export default function CalendarPage() {
                 <div className="h-5 w-2/3 animate-pulse rounded-[4px] bg-fill" />
               </div>
             ) : isError && !data ? null : selectedDayEvents.length === 0 ? (
-              <p className={EMPTY_ROW}>이 날의 일정이 없습니다.</p>
+              <p className={EMPTY_ROW}>이 날의 일정이 없어요.</p>
             ) : (
               <ul className="m-0 list-none p-0">
                 {selectedDayEvents.map((event, i) => {
@@ -761,7 +761,7 @@ export default function CalendarPage() {
                 ))}
               </div>
             ) : isError && !data ? null : sortedEvents.length === 0 ? (
-              <p className={EMPTY_ROW}>등록된 일정이 없습니다.</p>
+              <p className={EMPTY_ROW}>등록된 일정이 없어요.</p>
             ) : (
               <ul className="m-0 list-none p-0">
                 {sortedEvents.map((event) => (
@@ -817,7 +817,7 @@ export default function CalendarPage() {
       {deleteTarget && (
         <ConfirmDialog
           idPrefix="calendar-delete"
-          title="이 일정을 삭제하시겠습니까?"
+          title="이 일정을 삭제할까요?"
           description={deleteTarget.title}
           confirmLabel="삭제"
           onConfirm={() => handleDeleteEvent(deleteTarget._id)}

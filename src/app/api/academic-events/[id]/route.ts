@@ -32,7 +32,7 @@ export async function PUT(
     const session = await getServerSession(authOptions);
     if (!session || !(await isActiveAdminSession(session))) {
       return NextResponse.json(
-        { success: false, error: '관리자 권한이 필요합니다.' },
+        { success: false, error: '관리자 권한이 필요해요.' },
         { status: 403 }
       );
     }
@@ -45,7 +45,7 @@ export async function PUT(
 
     if (!event) {
       return NextResponse.json(
-        { success: false, error: '해당 일정을 찾을 수 없습니다.' },
+        { success: false, error: '해당 일정을 찾을 수 없어요.' },
         { status: 404 }
       );
     }
@@ -53,7 +53,7 @@ export async function PUT(
     return NextResponse.json({
       success: true,
       data: event,
-      message: '학사 일정이 수정되었습니다.',
+      message: '학사 일정이 수정됐어요.',
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -65,7 +65,7 @@ export async function PUT(
 
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '학사 일정 수정에 실패했습니다.' },
+      { success: false, error: '학사 일정 수정에 실패했어요.' },
       { status: 500 }
     );
   }
@@ -79,7 +79,7 @@ export async function DELETE(
     const session = await getServerSession(authOptions);
     if (!session || !(await isActiveAdminSession(session))) {
       return NextResponse.json(
-        { success: false, error: '관리자 권한이 필요합니다.' },
+        { success: false, error: '관리자 권한이 필요해요.' },
         { status: 403 }
       );
     }
@@ -89,19 +89,19 @@ export async function DELETE(
 
     if (!event) {
       return NextResponse.json(
-        { success: false, error: '해당 일정을 찾을 수 없습니다.' },
+        { success: false, error: '해당 일정을 찾을 수 없어요.' },
         { status: 404 }
       );
     }
 
     return NextResponse.json({
       success: true,
-      message: '학사 일정이 삭제되었습니다.',
+      message: '학사 일정이 삭제됐어요.',
     });
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '학사 일정 삭제에 실패했습니다.' },
+      { success: false, error: '학사 일정 삭제에 실패했어요.' },
       { status: 500 }
     );
   }

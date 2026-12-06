@@ -22,7 +22,7 @@ import type { IPlan } from '@/types';
 async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
   const res = await fetch(url, { method, ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
   const result = await res.json();
-  if (!res.ok || !result.success) throw new Error(result.error || '가져오기에 실패했습니다.');
+  if (!res.ok || !result.success) throw new Error(result.error || '가져오기에 실패했어요.');
   return result.data;
 }
 
@@ -61,7 +61,7 @@ export async function runGuestPlanImport({
   guestPlan, progress, saveProgress, findCustomCourse, counts, request: send = request,
 }: GuestPlanImportInput): Promise<IPlan> {
   let current = await send<IPlan>('/api/plans');
-  if (String(current._id) !== progress.planId) throw new Error('계획이 변경되었습니다. 페이지를 새로고침해주세요.');
+  if (String(current._id) !== progress.planId) throw new Error('계획이 변경됐어요. 페이지를 새로고침해주세요.');
   // 수강 중인 학기: 회원 계획에 아직 없으면 과목을 넣기 전에 비회원 값을 먼저 저장한다 — 넣는 과목의 상태는 서버가 정한다
   const guestCurrent = parseCurrentSemester(guestPlan.currentSemester);
   if (guestCurrent && !parseCurrentSemester(current.currentSemester)) {
@@ -174,9 +174,9 @@ export function GuestPlanImportPrompt() {
       queryClient.setQueryData(planKeys.detail('my'), current);
       await queryClient.invalidateQueries({ queryKey: ['graduation-requirement'] });
       clearGuest();
-      useToastStore.getState().addToast({ type: skipped ? 'warning' : 'success', message: `${imported}개 과목을 가져왔습니다.${skipped ? ` 원본 정보가 없는 직접 만든 과목 ${skipped}개는 건너뛰었습니다.` : ''}`, duration: 10000 });
+      useToastStore.getState().addToast({ type: skipped ? 'warning' : 'success', message: `${imported}개 과목을 가져왔어요.${skipped ? ` 원본 정보가 없는 직접 만든 과목 ${skipped}개는 건너뛰었어요.` : ''}`, duration: 10000 });
     } catch (cause) {
-      const message = `${counts.imported}개 과목 처리 후 중단되었습니다. ${cause instanceof Error ? cause.message : '다시 시도해주세요.'} 비회원 원본은 보관되며 다시 가져올 수 있습니다.`;
+      const message = `${counts.imported}개 과목 처리 후 중단됐어요. ${cause instanceof Error ? cause.message : '다시 시도해주세요.'} 비회원 원본은 보관되며 다시 가져올 수 있어요.`;
       setError(message);
       useToastStore.getState().addToast({ type: 'warning', message, duration: 10000 });
       await queryClient.invalidateQueries({ queryKey: planKeys.all });
@@ -198,7 +198,7 @@ export function GuestPlanImportPrompt() {
       <PlannerDialogHeader
         id="guest-import-title"
         title="비회원으로 만든 계획을 가져올까요?"
-        description="이 브라우저에 저장한 학기와 과목을 회원 계획으로 가져옵니다. 직접 만든 과목도 함께 가져오며, 원본 정보가 없는 과목은 건너뛴 개수를 알려드립니다."
+        description="이 브라우저에 저장한 학기와 과목을 회원 계획으로 가져와요. 직접 만든 과목도 함께 가져오며, 원본 정보가 없는 과목은 건너뛴 개수를 알려드려요."
         descriptionId="guest-import-description"
       />
       {error && (

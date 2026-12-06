@@ -92,10 +92,10 @@ export function AnonymousPlanModal({
           <div role="alert" className="flex flex-col items-center gap-1 py-16 text-center">
             <AlertCircle aria-hidden="true" className="mb-2 h-6 w-6 text-negative" />
             <p className="m-0 text-[15px] font-semibold text-ink">
-              {isNotFound ? '이 계획 정보가 갱신되었습니다.' : '수강 계획을 불러오지 못했습니다.'}
+              {isNotFound ? '이 계획 정보가 갱신됐어요.' : '수강 계획을 불러오지 못했어요.'}
             </p>
             {isNotFound ? (
-              <p className="m-0 text-[13px] leading-[18px] text-ink-2">목록을 새로고침합니다...</p>
+              <p className="m-0 text-[13px] leading-[18px] text-ink-2">목록을 새로고침해요...</p>
             ) : (
               <Button variant="outline" onClick={() => refetch()} disabled={isFetching} className="mt-2 max-md:h-11">
                 다시 시도
@@ -160,7 +160,7 @@ export function AnonymousPlanModal({
       {/* Footer - Privacy Notice */}
       <div className="flex shrink-0 items-start gap-1.5 border-t border-line px-5 py-3 text-[12px] leading-4 text-ink-2 md:px-6">
         <Info aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
-        <p className="m-0">이 계획은 익명으로 공유되며, 작성자의 개인정보는 포함되지 않습니다.</p>
+        <p className="m-0">이 계획은 익명으로 공유되며, 작성자의 개인정보는 포함되지 않아요.</p>
       </div>
     </PlannerDialog>
   );

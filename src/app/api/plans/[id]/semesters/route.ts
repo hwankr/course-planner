@@ -20,7 +20,7 @@ interface RouteParams {
 }
 
 const semesterSchema = z.object({
-  year: z.number().min(1, '학년은 1 이상이어야 합니다.').max(6, '학년은 6 이하여야 합니다.'),
+  year: z.number().min(1, '학년은 1 이상이어야 해요.').max(6, '학년은 6 이하여야 해요.'),
   term: z.enum(['spring', 'fall']),
 });
 
@@ -29,7 +29,7 @@ export async function POST(request: Request, { params }: RouteParams) {
     const session = await getServerSession(authOptions);
     if (!session) {
       return NextResponse.json(
-        { success: false, error: '로그인이 필요합니다.' },
+        { success: false, error: '로그인이 필요해요.' },
         { status: 401 }
       );
     }
@@ -43,7 +43,7 @@ export async function POST(request: Request, { params }: RouteParams) {
     const existingPlan = await planService.findById(planId);
     if (!existingPlan || existingPlan.user.toString() !== session.user.id) {
       return NextResponse.json(
-        { success: false, error: '접근 권한이 없습니다.' },
+        { success: false, error: '접근 권한이 없어요.' },
         { status: 403 }
       );
     }
@@ -57,7 +57,7 @@ export async function POST(request: Request, { params }: RouteParams) {
     return NextResponse.json({
       success: true,
       data: plan,
-      message: '학기가 추가되었습니다.',
+      message: '학기가 추가됐어요.',
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -69,7 +69,7 @@ export async function POST(request: Request, { params }: RouteParams) {
 
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '학기 추가에 실패했습니다.' },
+      { success: false, error: '학기 추가에 실패했어요.' },
       { status: 500 }
     );
   }
@@ -80,7 +80,7 @@ export async function DELETE(request: Request, { params }: RouteParams) {
     const session = await getServerSession(authOptions);
     if (!session) {
       return NextResponse.json(
-        { success: false, error: '로그인이 필요합니다.' },
+        { success: false, error: '로그인이 필요해요.' },
         { status: 401 }
       );
     }
@@ -93,7 +93,7 @@ export async function DELETE(request: Request, { params }: RouteParams) {
     const existingPlan = await planService.findById(planId);
     if (!existingPlan || existingPlan.user.toString() !== session.user.id) {
       return NextResponse.json(
-        { success: false, error: '접근 권한이 없습니다.' },
+        { success: false, error: '접근 권한이 없어요.' },
         { status: 403 }
       );
     }
@@ -108,7 +108,7 @@ export async function DELETE(request: Request, { params }: RouteParams) {
     return NextResponse.json({
       success: true,
       data: plan,
-      message: '학기가 제거되었습니다.',
+      message: '학기가 제거됐어요.',
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -120,7 +120,7 @@ export async function DELETE(request: Request, { params }: RouteParams) {
 
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '학기 제거에 실패했습니다.' },
+      { success: false, error: '학기 제거에 실패했어요.' },
       { status: 500 }
     );
   }
@@ -131,7 +131,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     const session = await getServerSession(authOptions);
     if (!session) {
       return NextResponse.json(
-        { success: false, error: '로그인이 필요합니다.' },
+        { success: false, error: '로그인이 필요해요.' },
         { status: 401 }
       );
     }
@@ -144,7 +144,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     const existingPlan = await planService.findById(planId);
     if (!existingPlan || existingPlan.user.toString() !== session.user.id) {
       return NextResponse.json(
-        { success: false, error: '접근 권한이 없습니다.' },
+        { success: false, error: '접근 권한이 없어요.' },
         { status: 403 }
       );
     }
@@ -159,7 +159,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     return NextResponse.json({
       success: true,
       data: plan,
-      message: '학기가 초기화되었습니다.',
+      message: '학기가 초기화됐어요.',
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -171,7 +171,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
 
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '학기 초기화에 실패했습니다.' },
+      { success: false, error: '학기 초기화에 실패했어요.' },
       { status: 500 }
     );
   }

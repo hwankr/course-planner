@@ -48,7 +48,7 @@ export function findEventFormProblems(
   else if (!data.startDate) problems.push({ field: 'startDate', message: '시작일을 입력해 주세요.' });
   if (badInput.endDate) problems.push({ field: 'endDate', message: '종료일을 올바른 날짜로 입력해 주세요.' });
   else if (data.endDate && data.startDate && data.endDate < data.startDate)
-    problems.push({ field: 'endDate', message: '종료일은 시작일과 같거나 그 뒤여야 합니다.' });
+    problems.push({ field: 'endDate', message: '종료일은 시작일과 같거나 그 뒤여야 해요.' });
   return problems;
 }
 

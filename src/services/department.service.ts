@@ -41,7 +41,7 @@ async function create(input: CreateDepartmentInput): Promise<IDepartmentDocument
 
   const existingDept = await Department.findOne({ code: input.code.toUpperCase() });
   if (existingDept) {
-    throw new Error('이미 존재하는 학과 코드입니다.');
+    throw new Error('이미 존재하는 학과 코드예요.');
   }
 
   return Department.create({

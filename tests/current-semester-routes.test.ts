@@ -24,10 +24,10 @@ test('the current-semester route starts with the @api-separable block', async ()
 test('the current-semester route checks the session, the id and ownership before parsing the body', async () => {
   const text = await source(NEW_ROUTE);
   const order = [
-    /const session = await getServerSession\(authOptions\);\s*if \(!session\) \{\s*return NextResponse\.json\(\s*\{ success: false, error: '로그인이 필요합니다\.' \},\s*\{ status: 401 \}/,
+    /const session = await getServerSession\(authOptions\);\s*if \(!session\) \{\s*return NextResponse\.json\(\s*\{ success: false, error: '로그인이 필요해요\.' \},\s*\{ status: 401 \}/,
     /if \(!isValidObjectId\(id\)\) return invalidIdResponse\('계획 ID'\);/,
-    /const existingPlan = await planService\.findById\(id\);\s*if \(!existingPlan\) \{\s*return NextResponse\.json\(\s*\{ success: false, error: '계획을 찾을 수 없습니다\.' \},\s*\{ status: 404 \}/,
-    /if \(existingPlan\.user\.toString\(\) !== session\.user\.id\) \{\s*return NextResponse\.json\(\s*\{ success: false, error: '접근 권한이 없습니다\.' \},\s*\{ status: 403 \}/,
+    /const existingPlan = await planService\.findById\(id\);\s*if \(!existingPlan\) \{\s*return NextResponse\.json\(\s*\{ success: false, error: '계획을 찾을 수 없어요\.' \},\s*\{ status: 404 \}/,
+    /if \(existingPlan\.user\.toString\(\) !== session\.user\.id\) \{\s*return NextResponse\.json\(\s*\{ success: false, error: '접근 권한이 없어요\.' \},\s*\{ status: 403 \}/,
     /const currentSemester = currentSemesterSchema\.parse\(body\);/,
     /const updatedPlan = await planService\.setCurrentSemester\(id, currentSemester\);/,
     /return NextResponse\.json\(\{\s*success: true,\s*data: updatedPlan,/,
@@ -39,7 +39,7 @@ test('the current-semester route checks the session, the id and ownership before
     from += match.index + match[0].length;
   }
   // 서비스가 null 이면 404
-  assert.match(text, /if \(!updatedPlan\) \{\s*return NextResponse\.json\(\s*\{ success: false, error: '계획을 찾을 수 없습니다\.' \},\s*\{ status: 404 \}/);
+  assert.match(text, /if \(!updatedPlan\) \{\s*return NextResponse\.json\(\s*\{ success: false, error: '계획을 찾을 수 없어요\.' \},\s*\{ status: 404 \}/);
 });
 
 test('the current-semester route validates the body as a CurrentSemester and maps input errors to 400', async () => {
@@ -83,7 +83,7 @@ test('the guest import prompt runs runGuestPlanImport (its behaviour is run in c
     /const current = await runGuestPlanImport\(\{/,
     /queryClient\.setQueryData\(planKeys\.detail\('my'\), current\);/,
     /clearGuest\(\);/,
-    /개 과목을 가져왔습니다\./,
+    /개 과목을 가져왔어요\./,
   ];
   let from = 0;
   for (const pattern of order) {
@@ -92,5 +92,5 @@ test('the guest import prompt runs runGuestPlanImport (its behaviour is run in c
     from += match.index + match[0].length;
   }
   // 실패 안내 문구는 그대로
-  assert.match(importPlan, /\$\{counts\.imported\}개 과목 처리 후 중단되었습니다\. \$\{cause instanceof Error \? cause\.message : '다시 시도해주세요\.'\} 비회원 원본은 보관되며 다시 가져올 수 있습니다\./);
+  assert.match(importPlan, /\$\{counts\.imported\}개 과목 처리 후 중단됐어요\. \$\{cause instanceof Error \? cause\.message : '다시 시도해주세요\.'\} 비회원 원본은 보관되며 다시 가져올 수 있어요\./);
 });

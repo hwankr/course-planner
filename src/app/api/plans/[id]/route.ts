@@ -22,7 +22,7 @@ export async function GET(request: Request, { params }: RouteParams) {
     const session = await getServerSession(authOptions);
     if (!session) {
       return NextResponse.json(
-        { success: false, error: '로그인이 필요합니다.' },
+        { success: false, error: '로그인이 필요해요.' },
         { status: 401 }
       );
     }
@@ -33,7 +33,7 @@ export async function GET(request: Request, { params }: RouteParams) {
 
     if (!plan) {
       return NextResponse.json(
-        { success: false, error: '계획을 찾을 수 없습니다.' },
+        { success: false, error: '계획을 찾을 수 없어요.' },
         { status: 404 }
       );
     }
@@ -41,7 +41,7 @@ export async function GET(request: Request, { params }: RouteParams) {
     // 본인 계획인지 확인
     if (plan.user.toString() !== session.user.id) {
       return NextResponse.json(
-        { success: false, error: '접근 권한이 없습니다.' },
+        { success: false, error: '접근 권한이 없어요.' },
         { status: 403 }
       );
     }
@@ -53,7 +53,7 @@ export async function GET(request: Request, { params }: RouteParams) {
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '계획을 불러오는데 실패했습니다.' },
+      { success: false, error: '계획을 불러오는데 실패했어요.' },
       { status: 500 }
     );
   }
@@ -64,7 +64,7 @@ export async function DELETE(request: Request, { params }: RouteParams) {
     const session = await getServerSession(authOptions);
     if (!session) {
       return NextResponse.json(
-        { success: false, error: '로그인이 필요합니다.' },
+        { success: false, error: '로그인이 필요해요.' },
         { status: 401 }
       );
     }
@@ -75,14 +75,14 @@ export async function DELETE(request: Request, { params }: RouteParams) {
 
     if (!plan) {
       return NextResponse.json(
-        { success: false, error: '계획을 찾을 수 없습니다.' },
+        { success: false, error: '계획을 찾을 수 없어요.' },
         { status: 404 }
       );
     }
 
     if (plan.user.toString() !== session.user.id) {
       return NextResponse.json(
-        { success: false, error: '접근 권한이 없습니다.' },
+        { success: false, error: '접근 권한이 없어요.' },
         { status: 403 }
       );
     }
@@ -92,12 +92,12 @@ export async function DELETE(request: Request, { params }: RouteParams) {
     return NextResponse.json({
       success: true,
       data: resetted,
-      message: '계획이 초기화되었습니다.',
+      message: '계획이 초기화됐어요.',
     });
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '계획 초기화에 실패했습니다.' },
+      { success: false, error: '계획 초기화에 실패했어요.' },
       { status: 500 }
     );
   }

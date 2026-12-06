@@ -44,7 +44,7 @@ export async function GET(request: Request, { params }: RouteParams) {
 
     if (!detail) {
       return NextResponse.json(
-        { success: false, error: '해당 계획을 찾을 수 없습니다.' },
+        { success: false, error: '해당 계획을 찾을 수 없어요.' },
         { status: 404 }
       );
     }
@@ -53,7 +53,7 @@ export async function GET(request: Request, { params }: RouteParams) {
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '계획을 불러오는데 실패했습니다.' },
+      { success: false, error: '계획을 불러오는데 실패했어요.' },
       { status: 500 }
     );
   }

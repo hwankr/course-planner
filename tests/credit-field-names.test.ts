@@ -248,14 +248,14 @@ test('칸을 가리키는 문구는 문구용 이름으로 칸을 가리키고 �
     {
       earnedPrimaryMajorRequiredCredits: '기이수 전공핵심은 기이수 전공학점 이하여야 해요',
       earnedSecondaryMajorRequiredCredits: '기이수 복수전공핵심은 기이수 복수전공 학점 이하여야 해요',
-      earnedTotalCredits: '기이수 졸업학점은 기이수 합계 20학점(전공학점 + 복수전공 학점 + 교양학점) 이상이어야 해요',
+      earnedTotalCredits: '기이수 졸업학점은 기이수 합계 20학점(전공학점·복수전공 학점·교양학점) 이상이어야 해요',
     }
   );
   assert.deepEqual(
     validatePriorCredits({ majorType: 'minor', earnedTotalCredits: 0, earnedMinorCredits: 1, earnedMinorRequiredCredits: 3 }),
     {
       earnedMinorRequiredCredits: '기이수 부전공핵심은 기이수 부전공 학점 이하여야 해요',
-      earnedTotalCredits: '기이수 졸업학점은 기이수 합계 1학점(전공학점 + 부전공 학점 + 교양학점) 이상이어야 해요',
+      earnedTotalCredits: '기이수 졸업학점은 기이수 합계 1학점(전공학점·부전공 학점·교양학점) 이상이어야 해요',
     }
   );
   // 숫자 입력 (초기 설정 · 요건 수정 · API · 모델)

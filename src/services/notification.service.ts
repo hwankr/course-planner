@@ -32,7 +32,7 @@ async function getFeedbackNotifications(userId: string, role: string): Promise<N
     return feedbacks.map((fb) => ({
       id: fb._id.toString(),
       type: 'feedback-new',
-      message: `새로운 ${fb.category === 'contact' ? '문의' : '피드백'}이 등록되었습니다.`,
+      message: `새로운 ${fb.category === 'contact' ? '문의' : '피드백'}이 등록됐어요.`,
       href: '/admin/feedback',
       createdAt: fb.createdAt.toISOString(),
     }));
@@ -46,7 +46,7 @@ async function getFeedbackNotifications(userId: string, role: string): Promise<N
     return feedbacks.map((fb) => ({
       id: fb._id.toString(),
       type: 'feedback-reply',
-      message: '문의에 답변이 달렸습니다.',
+      message: '문의에 답변이 달렸어요.',
       href: '/help/feedback',
       createdAt: fb.updatedAt.toISOString(),
     }));

@@ -26,13 +26,13 @@ async function fetchAcademicEvents(year: number, month: number): Promise<Academi
   const response = await fetch(`/api/academic-events?${params}`);
 
   if (!response.ok) {
-    throw new Error('학사 일정을 불러오는데 실패했습니다.');
+    throw new Error('학사 일정을 불러오는데 실패했어요.');
   }
 
   const result: ApiResponse<AcademicEventsResponse> = await response.json();
 
   if (!result.success || !result.data) {
-    throw new Error(result.error || '학사 일정을 불러오는데 실패했습니다.');
+    throw new Error(result.error || '학사 일정을 불러오는데 실패했어요.');
   }
 
   return result.data;
@@ -48,7 +48,7 @@ async function createEvent(input: CreateAcademicEventInput): Promise<IAcademicEv
   const result: ApiResponse<IAcademicEvent> = await response.json();
 
   if (!result.success || !result.data) {
-    throw new Error(result.error || '학사 일정 생성에 실패했습니다.');
+    throw new Error(result.error || '학사 일정 생성에 실패했어요.');
   }
 
   return result.data;
@@ -64,7 +64,7 @@ async function updateEvent({ id, data }: { id: string; data: Partial<CreateAcade
   const result: ApiResponse<IAcademicEvent> = await response.json();
 
   if (!result.success || !result.data) {
-    throw new Error(result.error || '학사 일정 수정에 실패했습니다.');
+    throw new Error(result.error || '학사 일정 수정에 실패했어요.');
   }
 
   return result.data;
@@ -78,7 +78,7 @@ async function deleteEvent(id: string): Promise<void> {
   const result = await response.json();
 
   if (!result.success) {
-    throw new Error(result.error || '학사 일정 삭제에 실패했습니다.');
+    throw new Error(result.error || '학사 일정 삭제에 실패했어요.');
   }
 }
 

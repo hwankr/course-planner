@@ -47,7 +47,7 @@ export function useDepartments() {
     queryFn: async () => {
       const res = await fetch('/api/departments');
       const result: ApiResponse<Department[]> = await res.json();
-      if (!result.success || !result.data) throw new Error(result.error || '학과 목록을 불러올 수 없습니다.');
+      if (!result.success || !result.data) throw new Error(result.error || '학과 목록을 불러올 수 없어요.');
       return result.data;
     },
     staleTime: 10 * 60 * 1000, // 10 minutes - department list is static
@@ -66,7 +66,7 @@ export function useCompleteOnboarding() {
         body: JSON.stringify(input),
       });
       const result: ApiResponse<unknown> = await res.json();
-      if (!result.success) throw new Error(result.error || '온보딩 처리에 실패했습니다.');
+      if (!result.success) throw new Error(result.error || '온보딩 처리에 실패했어요.');
       return result.data;
     },
     onSuccess: (_data, input) => {

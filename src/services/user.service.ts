@@ -60,7 +60,7 @@ async function withAdminMembershipTransaction<T>(
     if (isTransactionsUnavailableError(error)) {
       throw new UserSecurityError(
         'TRANSACTIONS_UNAVAILABLE',
-        '이 작업에는 트랜잭션을 지원하는 MongoDB 구성이 필요합니다.'
+        '이 작업에는 트랜잭션을 지원하는 MongoDB 구성이 필요해요.'
       );
     }
     throw error;
@@ -81,7 +81,7 @@ async function requireAnotherAdministrator(
   if (!anotherAdmin) {
     throw new UserSecurityError(
       'LAST_ADMIN',
-      '마지막 관리자는 강등하거나 삭제할 수 없습니다.'
+      '마지막 관리자는 강등하거나 삭제할 수 없어요.'
     );
   }
 }
@@ -118,7 +118,7 @@ async function create(input: CreateUserInput): Promise<IUserDocument> {
 
   const existingUser = await User.findOne({ email: input.email.toLowerCase() });
   if (existingUser) {
-    throw new Error('이미 등록된 이메일입니다.');
+    throw new Error('이미 등록된 이메일이에요.');
   }
 
   let hashedPassword: string | undefined;
@@ -183,7 +183,7 @@ async function findOrCreateOAuthUser(
     });
   } else if (user.provider !== 'google') {
     // 기존 credentials 사용자가 OAuth로 로그인 시도
-    throw new Error('이미 이메일/비밀번호로 가입된 계정입니다.');
+    throw new Error('이미 이메일/비밀번호로 가입된 계정이에요.');
   }
 
   return user;
@@ -211,7 +211,7 @@ async function deleteWithCascade(userId: string, session: ClientSession): Promis
   // 6. 사용자 문서 삭제
   const user = await User.findByIdAndDelete(userId, { session });
   if (!user) {
-    throw new UserSecurityError('USER_NOT_FOUND', '사용자를 찾을 수 없습니다.');
+    throw new UserSecurityError('USER_NOT_FOUND', '사용자를 찾을 수 없어요.');
   }
 }
 
@@ -222,7 +222,7 @@ async function deleteOwnAccount(userId: string): Promise<void> {
   await withAdminMembershipTransaction(async (session) => {
     const targetUser = await User.findById(userId).session(session).lean();
     if (!targetUser) {
-      throw new UserSecurityError('USER_NOT_FOUND', '사용자를 찾을 수 없습니다.');
+      throw new UserSecurityError('USER_NOT_FOUND', '사용자를 찾을 수 없어요.');
     }
 
     if (targetUser.role === 'admin') {
@@ -344,7 +344,7 @@ async function updateRole(userId: string, role: 'student' | 'admin'): Promise<IU
   return withAdminMembershipTransaction(async (session) => {
     const targetUser = await User.findById(userId).session(session).lean();
     if (!targetUser) {
-      throw new UserSecurityError('USER_NOT_FOUND', '사용자를 찾을 수 없습니다.');
+      throw new UserSecurityError('USER_NOT_FOUND', '사용자를 찾을 수 없어요.');
     }
 
     if (targetUser.role === 'admin' && role !== 'admin') {
@@ -371,13 +371,13 @@ async function updateLastLogin(userId: string): Promise<void> {
 async function adminDeleteUser(targetUserId: string, adminUserId: string): Promise<void> {
   // 자기 자신 삭제 방지
   if (targetUserId === adminUserId) {
-    throw new UserSecurityError('SELF_DELETE', '자신의 계정은 삭제할 수 없습니다.');
+    throw new UserSecurityError('SELF_DELETE', '자신의 계정은 삭제할 수 없어요.');
   }
 
   await withAdminMembershipTransaction(async (session) => {
     const targetUser = await User.findById(targetUserId).session(session).lean();
     if (!targetUser) {
-      throw new UserSecurityError('USER_NOT_FOUND', '사용자를 찾을 수 없습니다.');
+      throw new UserSecurityError('USER_NOT_FOUND', '사용자를 찾을 수 없어요.');
     }
 
     if (targetUser.role === 'admin') {

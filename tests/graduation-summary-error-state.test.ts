@@ -240,7 +240,7 @@ test('requirements summary renders query failures and retries both queries', asy
   assert.match(retryHandler, /Sentry\.captureException\(error\)/);
 
   assert.match(source, /disabled=\{isRetrying\}/);
-  assert.match(source, /졸업요건 정보를 불러오지 못했습니다\./);
+  assert.match(source, /졸업요건 정보를 불러오지 못했어요\./);
   assert.match(source, /'다시 시도'/);
   assert.match(source, /'다시 시도 중\.\.\.'/);
 });

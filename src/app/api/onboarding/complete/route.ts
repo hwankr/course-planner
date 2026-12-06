@@ -13,7 +13,7 @@ import { creditFieldMessages } from '@/lib/creditFieldNames';
 import { z } from 'zod';
 import * as Sentry from '@sentry/nextjs';
 
-const INVALID_CURRENT_SEMESTER = '수강 중인 학기가 올바르지 않습니다.';
+const INVALID_CURRENT_SEMESTER = '수강 중인 학기가 올바르지 않아요.';
 
 // 수강 중인 학기 (선택): { kind: 'semester', year: 1–6, term } 또는 { kind: 'done' }
 const currentSemesterSchema = z.discriminatedUnion(
@@ -33,7 +33,7 @@ const completeOnboardingSchema = z.object({
   departmentId: z.string().min(1, '학과를 선택해주세요.'),
   majorType: z.enum(['single', 'double', 'minor']).default('single'),
   secondaryDepartmentId: z.string().optional(),
-  enrollmentYear: z.number({ error: '입학연도을 숫자로 입력해주세요.' }).int('입학연도은 정수로 입력해주세요.').min(2000, '입학연도은 2000 이상이어야 합니다.').max(2100, '연도는 2100 이하여야 합니다.'),
+  enrollmentYear: z.number({ error: '입학연도를 숫자로 입력해주세요.' }).int('입학연도는 정수로 입력해주세요.').min(2000, '입학연도는 2000 이상이어야 해요.').max(2100, '연도는 2100 이하여야 해요.'),
   graduationRequirements: z.object({
     majorType: z.enum(['single', 'double', 'minor']),
     totalCredits: z.number({ error: creditFieldMessages.notNumber('totalCredits') }).int(creditFieldMessages.notInteger('totalCredits')).min(1, creditFieldMessages.belowMin('totalCredits', 1)),
@@ -57,7 +57,7 @@ const completeOnboardingSchema = z.object({
     earnedSecondaryMajorRequiredCredits: z.number({ error: creditFieldMessages.notNumber('earnedSecondaryMajorRequiredCredits') }).int(creditFieldMessages.notInteger('earnedSecondaryMajorRequiredCredits')).min(0, creditFieldMessages.belowMin('earnedSecondaryMajorRequiredCredits', 0)).optional(),
     earnedMinorCredits: z.number({ error: creditFieldMessages.notNumber('earnedMinorCredits') }).int(creditFieldMessages.notInteger('earnedMinorCredits')).min(0, creditFieldMessages.belowMin('earnedMinorCredits', 0)).optional(),
     earnedMinorRequiredCredits: z.number({ error: creditFieldMessages.notNumber('earnedMinorRequiredCredits') }).int(creditFieldMessages.notInteger('earnedMinorRequiredCredits')).min(0, creditFieldMessages.belowMin('earnedMinorRequiredCredits', 0)).optional(),
-    requirementYear: z.number({ error: '기준 연도을 숫자로 입력해주세요.' }).int('기준 연도은 정수로 입력해주세요.').min(2020, '기준 연도은 2020 이상이어야 합니다.').max(2100, '연도는 2100 이하여야 합니다.').optional(),
+    requirementYear: z.number({ error: '기준 연도를 숫자로 입력해주세요.' }).int('기준 연도는 정수로 입력해주세요.').min(2020, '기준 연도는 2020 이상이어야 해요.').max(2100, '연도는 2100 이하여야 해요.').optional(),
   }).superRefine((data, ctx) => {
     // 기이수 필드 간 정합성 (총 >= 트랙 합계, 핵심 <= 전공)
     for (const message of Object.values(validatePriorCredits(data))) {
@@ -78,7 +78,7 @@ export async function POST(request: Request) {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
       return Response.json(
-        { success: false, error: '로그인이 필요합니다.' },
+        { success: false, error: '로그인이 필요해요.' },
         { status: 401 }
       );
     }
@@ -88,7 +88,7 @@ export async function POST(request: Request) {
 
     if (!parsed.success) {
       return Response.json(
-        { success: false, error: parsed.error.issues[0]?.message || '입력값이 올바르지 않습니다.' },
+        { success: false, error: parsed.error.issues[0]?.message || '입력값이 올바르지 않아요.' },
         { status: 400 }
       );
     }
@@ -102,7 +102,7 @@ export async function POST(request: Request) {
   } catch (error) {
     Sentry.captureException(error);
     return Response.json(
-      { success: false, error: '온보딩 처리 중 오류가 발생했습니다.' },
+      { success: false, error: '온보딩 처리 중 오류가 발생했어요.' },
       { status: 500 }
     );
   }

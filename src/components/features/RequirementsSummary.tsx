@@ -330,7 +330,7 @@ export function RequirementsSummary({ layout = 'desktop', caption }: Requirement
       setIsEditing(false);
     } catch (error) {
       Sentry.captureException(error);
-      setSaveError(error instanceof Error ? error.message : '저장에 실패했습니다.');
+      setSaveError(error instanceof Error ? error.message : '저장에 실패했어요.');
     }
   };
 
@@ -422,7 +422,7 @@ export function RequirementsSummary({ layout = 'desktop', caption }: Requirement
           isMobile ? 'border-b border-line px-5 py-3.5' : 'rounded-[12px] bg-negative-tint px-4 py-3'
         )}
       >
-        <p className="m-0 text-[15px] leading-[22px] font-medium text-negative-strong">졸업요건 정보를 불러오지 못했습니다.</p>
+        <p className="m-0 text-[15px] leading-[22px] font-medium text-negative-strong">졸업요건 정보를 불러오지 못했어요.</p>
         <Button size={isMobile ? 'lg' : 'default'} variant="outline" onClick={handleRetry} disabled={isRetrying}>
           {isRetrying ? '다시 시도 중...' : '다시 시도'}
         </Button>

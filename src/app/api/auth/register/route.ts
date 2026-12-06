@@ -14,11 +14,11 @@ import * as Sentry from '@sentry/nextjs';
 const registerSchema = z.object({
   email: z.string().email('유효한 이메일을 입력해주세요.'),
   password: z.string()
-    .min(8, '비밀번호는 8자 이상이어야 합니다.')
-    .regex(/[A-Z]/, '비밀번호에 대문자를 포함해야 합니다.')
-    .regex(/[a-z]/, '비밀번호에 소문자를 포함해야 합니다.')
-    .regex(/[0-9]/, '비밀번호에 숫자를 포함해야 합니다.'),
-  name: z.string().min(2, '이름은 2자 이상이어야 합니다.'),
+    .min(8, '비밀번호는 8자 이상이어야 해요.')
+    .regex(/[A-Z]/, '비밀번호에 대문자를 포함해야 해요.')
+    .regex(/[a-z]/, '비밀번호에 소문자를 포함해야 해요.')
+    .regex(/[0-9]/, '비밀번호에 숫자를 포함해야 해요.'),
+  name: z.string().min(2, '이름은 2자 이상이어야 해요.'),
   department: z.string().optional(),
   enrollmentYear: z.number().optional(),
 });
@@ -34,7 +34,7 @@ export async function POST(request: Request) {
     const contentLength = parseInt(request.headers.get('content-length') || '0');
     if (contentLength > 100 * 1024) { // 100KB limit for this endpoint
       return NextResponse.json(
-        { success: false, error: '요청 데이터가 너무 큽니다.' },
+        { success: false, error: '요청 데이터가 너무 커요.' },
         { status: 413 }
       );
     }
@@ -54,7 +54,7 @@ export async function POST(request: Request) {
         email: user.email,
         name: user.name,
       },
-      message: '회원가입이 완료되었습니다.',
+      message: '회원가입이 완료됐어요.',
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -64,7 +64,7 @@ export async function POST(request: Request) {
       );
     }
 
-    if (error instanceof Error && error.message === '이미 등록된 이메일입니다.') {
+    if (error instanceof Error && error.message === '이미 등록된 이메일이에요.') {
       return NextResponse.json(
         { success: false, error: error.message },
         { status: 400 }
@@ -73,7 +73,7 @@ export async function POST(request: Request) {
 
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '회원가입에 실패했습니다.' },
+      { success: false, error: '회원가입에 실패했어요.' },
       { status: 500 }
     );
   }

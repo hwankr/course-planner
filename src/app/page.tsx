@@ -24,7 +24,7 @@ const FEATURES = [
   {
     title: '드래그앤드롭 플래너',
     description:
-      '직관적인 드래그앤드롭으로 학기별 과목을 손쉽게 배치하세요. 마우스 하나로 과목을 원하는 학기에 끌어놓기만 하면 됩니다.',
+      '직관적인 드래그앤드롭으로 학기별 과목을 손쉽게 배치하세요. 마우스 하나로 과목을 원하는 학기에 끌어놓기만 하면 돼요.',
     Art: DragArt,
   },
   {
@@ -45,7 +45,7 @@ const FEATURES = [
 ];
 
 const STEPS: { title: string; description: string; category: RequirementCategory }[] = [
-  { title: '가입', description: '구글 계정으로 간편하게 가입하거나, 비회원으로 바로 체험해보세요.', category: 'major_required' },
+  { title: '가입', description: 'Google 계정이나 이메일로 가입하거나, 비회원으로 바로 체험해보세요.', category: 'major_required' },
   { title: '계획', description: '과목을 검색하고 드래그앤드롭으로 학기별로 배치하세요.', category: 'major_elective' },
   { title: '완성', description: '졸업 요건 달성률을 확인하고 최적의 로드맵을 완성하세요.', category: 'general_required' },
 ];
@@ -167,7 +167,7 @@ export default function Home() {
             </p>
             <StartActions
               onGuest={handleGuestMode}
-              note="비회원 데이터는 이 브라우저에만 저장됩니다"
+              note="비회원 데이터는 이 브라우저에만 저장돼요"
               className="mt-8 md:mt-9"
             />
           </div>
@@ -183,7 +183,7 @@ export default function Home() {
               ))}
             </div>
             <figcaption className="text-[13px] leading-[19px] text-on-navy-2">
-              예시 · 컴퓨터공학과 4년 계획. 블록 하나가 과목 하나, 색은 이수구분, 테두리만 있는 블록은 아직 예정인 과목입니다.
+              예시 · 컴퓨터공학과 4년 계획. 블록 하나가 과목 하나, 색은 이수구분, 테두리만 있는 블록은 아직 예정인 과목이에요.
             </figcaption>
             <ul
               aria-label="이수구분 색"
@@ -267,7 +267,7 @@ export default function Home() {
               수강 계획을 시작하세요
             </h2>
             <p className="m-0 mt-4 text-[17px] leading-[27px] text-pretty text-on-navy-2">
-              지금이 가장 빠릅니다. 체계적인 수강 계획으로 졸업까지의 여정을 한눈에 관리하세요.
+              지금이 가장 빨라요. 체계적인 수강 계획으로 졸업까지의 여정을 한눈에 관리하세요.
             </p>
           </div>
           <StartActions onGuest={handleGuestMode} note="가입 없이 바로 체험 가능" />

@@ -28,7 +28,7 @@ export async function GET(request: Request, { params }: RouteParams) {
 
     if (!department) {
       return NextResponse.json(
-        { success: false, error: '학과를 찾을 수 없습니다.' },
+        { success: false, error: '학과를 찾을 수 없어요.' },
         { status: 404 }
       );
     }
@@ -40,7 +40,7 @@ export async function GET(request: Request, { params }: RouteParams) {
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '학과를 불러오는데 실패했습니다.' },
+      { success: false, error: '학과를 불러오는데 실패했어요.' },
       { status: 500 }
     );
   }
@@ -57,7 +57,7 @@ export async function PUT(request: Request, { params }: RouteParams) {
     const session = await getServerSession(authOptions);
     if (!session || !(await isActiveAdminSession(session))) {
       return NextResponse.json(
-        { success: false, error: '관리자 권한이 필요합니다.' },
+        { success: false, error: '관리자 권한이 필요해요.' },
         { status: 403 }
       );
     }
@@ -71,7 +71,7 @@ export async function PUT(request: Request, { params }: RouteParams) {
 
     if (!department) {
       return NextResponse.json(
-        { success: false, error: '학과를 찾을 수 없습니다.' },
+        { success: false, error: '학과를 찾을 수 없어요.' },
         { status: 404 }
       );
     }
@@ -79,7 +79,7 @@ export async function PUT(request: Request, { params }: RouteParams) {
     return NextResponse.json({
       success: true,
       data: department,
-      message: '학과가 수정되었습니다.',
+      message: '학과가 수정됐어요.',
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -91,7 +91,7 @@ export async function PUT(request: Request, { params }: RouteParams) {
 
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '학과 수정에 실패했습니다.' },
+      { success: false, error: '학과 수정에 실패했어요.' },
       { status: 500 }
     );
   }
@@ -102,7 +102,7 @@ export async function DELETE(request: Request, { params }: RouteParams) {
     const session = await getServerSession(authOptions);
     if (!session || !(await isActiveAdminSession(session))) {
       return NextResponse.json(
-        { success: false, error: '관리자 권한이 필요합니다.' },
+        { success: false, error: '관리자 권한이 필요해요.' },
         { status: 403 }
       );
     }
@@ -113,19 +113,19 @@ export async function DELETE(request: Request, { params }: RouteParams) {
 
     if (!department) {
       return NextResponse.json(
-        { success: false, error: '학과를 찾을 수 없습니다.' },
+        { success: false, error: '학과를 찾을 수 없어요.' },
         { status: 404 }
       );
     }
 
     return NextResponse.json({
       success: true,
-      message: '학과가 삭제되었습니다.',
+      message: '학과가 삭제됐어요.',
     });
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '학과 삭제에 실패했습니다.' },
+      { success: false, error: '학과 삭제에 실패했어요.' },
       { status: 500 }
     );
   }

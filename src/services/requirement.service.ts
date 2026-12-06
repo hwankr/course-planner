@@ -83,7 +83,7 @@ async function calculateProgress(
   }) as IPlanDocument | null;
 
   if (!plan) {
-    throw new Error('활성화된 수강 계획이 없습니다.');
+    throw new Error('활성화된 수강 계획이 없어요.');
   }
 
   // 완료된 과목 목록

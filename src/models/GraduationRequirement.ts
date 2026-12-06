@@ -50,7 +50,7 @@ const graduationRequirementSchema = new Schema<IGraduationRequirementDocument>(
     user: {
       type: Schema.Types.ObjectId,
       ref: 'User',
-      required: [true, '사용자는 필수입니다.'],
+      required: [true, '사용자는 필수예요.'],
       unique: true,
     },
     majorType: {
@@ -146,7 +146,7 @@ const graduationRequirementSchema = new Schema<IGraduationRequirementDocument>(
       type: String,
       enum: {
         values: ['spring', 'fall', null],
-        message: '기이수 반영 학기는 spring 또는 fall이어야 합니다.',
+        message: '기이수 반영 학기는 spring 또는 fall이어야 해요.',
       },
       default: null,
     },

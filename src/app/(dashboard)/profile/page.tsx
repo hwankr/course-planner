@@ -71,13 +71,13 @@ const MAJOR_TYPE_OPTIONS: { value: MajorType; label: string; description: string
 ];
 
 const RESET_CONFIRM = {
-  title: '정말로 모든 데이터를 초기화하시겠습니까?',
-  description: '프로필, 수강계획, 커스텀 과목, 졸업요건 등 모든 데이터가 삭제됩니다. 이 작업은 되돌릴 수 없습니다.',
+  title: '정말로 모든 데이터를 초기화할까요?',
+  description: '프로필, 수강계획, 커스텀 과목, 졸업요건 등 모든 데이터가 삭제돼요. 이 작업은 되돌릴 수 없어요.',
 };
 
 const DELETE_CONFIRM = {
-  title: '정말로 회원 탈퇴하시겠습니까?',
-  description: '모든 수강 계획, 커스텀 과목 등 계정과 관련된 모든 데이터가 영구적으로 삭제됩니다. 이 작업은 되돌릴 수 없습니다.',
+  title: '정말로 회원 탈퇴할까요?',
+  description: '모든 수강 계획, 커스텀 과목 등 계정과 관련된 모든 데이터가 영구적으로 삭제돼요. 이 작업은 되돌릴 수 없어요.',
 };
 
 /** 상태 글자 13/18 600 (Profile 저장 옆 상태) */
@@ -229,12 +229,12 @@ export default function ProfilePage() {
       const res = await fetch('/api/users/me', { method: 'DELETE' });
       const result = await res.json();
       if (!result.success) {
-        throw new Error(result.error || '계정 삭제에 실패했습니다.');
+        throw new Error(result.error || '계정 삭제에 실패했어요.');
       }
       await signOut({ callbackUrl: '/' });
     } catch (error) {
       Sentry.captureException(error);
-      setDeleteError('계정 삭제에 실패했습니다. 다시 시도해주세요.');
+      setDeleteError('계정 삭제에 실패했어요. 다시 시도해주세요.');
       setIsDeleting(false);
     }
   };
@@ -261,7 +261,7 @@ export default function ProfilePage() {
     queryFn: async () => {
       const res = await fetch('/api/users/me');
       const result: ApiResponse<UserProfile> = await res.json();
-      if (!result.success || !result.data) throw new Error(result.error || '사용자 정보를 불러올 수 없습니다.');
+      if (!result.success || !result.data) throw new Error(result.error || '사용자 정보를 불러올 수 없어요.');
       return result.data;
     },
     enabled: !!session,
@@ -273,7 +273,7 @@ export default function ProfilePage() {
     queryFn: async () => {
       const res = await fetch('/api/departments');
       const result: ApiResponse<Department[]> = await res.json();
-      if (!result.success || !result.data) throw new Error(result.error || '학과 정보를 불러올 수 없습니다.');
+      if (!result.success || !result.data) throw new Error(result.error || '학과 정보를 불러올 수 없어요.');
       return result.data;
     },
   });
@@ -478,7 +478,7 @@ export default function ProfilePage() {
   const nameError = validationAttempted && !formData.name.trim() ? '이름을 입력해주세요.' : undefined;
   const yearError = validationAttempted && !formData.enrollmentYear ? '입학년도를 선택해주세요.' : undefined;
   const saveError = !isGuest && updateMutation.isError
-    ? updateMutation.error?.message || '저장에 실패했습니다.'
+    ? updateMutation.error?.message || '저장에 실패했어요.'
     : null;
   const secondaryLabel = formData.majorType === 'double' ? '복수전공 학과' : '부전공 학과';
   const primaryDepartmentName = departments.find((d) => d._id === formData.department)?.name;
@@ -508,7 +508,7 @@ export default function ProfilePage() {
   let statusText = '';
   let statusClass = 'text-ink-2';
   if (justSaved && saveSection === 'basic' && !isDirty) {
-    statusText = '저장되었습니다';
+    statusText = '저장됐어요';
     statusClass = 'text-positive';
   } else if (isDirty) {
     statusText = '저장되지 않은 변경이 있어요';
@@ -521,7 +521,7 @@ export default function ProfilePage() {
   if (isMajorDirty) {
     majorStatusText = '전공 설정이 아직 저장되지 않았어요';
   } else if (justSaved && saveSection === 'major') {
-    majorStatusText = '저장되었습니다';
+    majorStatusText = '저장됐어요';
     majorStatusClass = 'text-positive';
   }
   const majorError = saveError && saveSection === 'major' ? saveError : null;
@@ -531,7 +531,7 @@ export default function ProfilePage() {
     <div className="flex flex-col gap-3 md:gap-5">
       <PageHeader
         title="프로필"
-        description="프로필을 설정하면 과목 리스트가 학과별로 필터됩니다."
+        description="프로필을 설정하면 과목 리스트가 학과별로 필터돼요."
         className="pb-0 max-md:px-1"
       />
 
@@ -543,7 +543,7 @@ export default function ProfilePage() {
               <div className="mt-4 flex flex-col items-start gap-6 md:mt-[18px]">
                 {isProfileError ? (
                   <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <p className="m-0 text-[15px] leading-[23px] text-negative-strong">프로필을 불러오지 못했습니다.</p>
+                    <p className="m-0 text-[15px] leading-[23px] text-negative-strong">프로필을 불러오지 못했어요.</p>
                     <Button
                       variant="textPrimary"
                       onClick={() => refetchProfile()}
@@ -576,7 +576,7 @@ export default function ProfilePage() {
                 className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[10px] bg-negative-tint px-3.5 py-2"
               >
                 <p className="m-0 text-[14px] leading-[21px] text-negative-strong">
-                  학과 목록을 불러오지 못했습니다. 다시 불러온 뒤 학과를 선택해주세요.
+                  학과 목록을 불러오지 못했어요. 다시 불러온 뒤 학과를 선택해주세요.
                 </p>
                 <Button
                   type="button"
@@ -665,7 +665,7 @@ export default function ProfilePage() {
                     ))}
                   </Select>
                   <p id="p-curriculum-desc" className={fieldHelperClass()}>
-                    과목 리스트에 표시될 커리큘럼 연도를 선택합니다
+                    과목 리스트에 표시될 커리큘럼 연도를 선택해요
                   </p>
                 </div>
                 <SearchableSelect
@@ -702,7 +702,7 @@ export default function ProfilePage() {
             <ProfilePanel
               id="major-title"
               title="전공 설정"
-              description="복수전공 / 부전공을 설정하면 졸업 요건에 두 번째 전공 트랙이 추가됩니다."
+              description="복수전공 / 부전공을 설정하면 졸업 요건에 두 번째 전공 트랙이 추가돼요."
             >
               <div ref={majorGroupRef} role="radiogroup" aria-label="전공 유형" className="flex flex-col gap-2">
                 {MAJOR_TYPE_OPTIONS.map((option) => {
@@ -809,14 +809,14 @@ export default function ProfilePage() {
             {isGuest ? (
               <DangerRow
                 title="계정 초기화"
-                description="프로필, 수강계획, 커스텀 과목, 졸업요건 등 모든 데이터가 삭제됩니다. 이 작업은 되돌릴 수 없습니다."
+                description="프로필, 수강계획, 커스텀 과목, 졸업요건 등 모든 데이터가 삭제돼요. 이 작업은 되돌릴 수 없어요."
                 actionLabel="초기화"
                 onAction={() => setConfirmAction('reset')}
               />
             ) : (
               <DangerRow
                 title="회원 탈퇴"
-                description="계정과 관련된 모든 데이터가 영구적으로 삭제됩니다."
+                description="계정과 관련된 모든 데이터가 영구적으로 삭제돼요."
                 actionLabel={isDeleting ? '삭제 중...' : '탈퇴'}
                 onAction={() => {
                   setDeleteError(null);

@@ -27,7 +27,7 @@ async function completeOnboarding(userId: string, input: CompleteOnboardingInput
     const plan = await planService.findOrCreateByUser(userId);
     const saved = await planService.setCurrentSemester(plan._id.toString(), input.currentSemester);
     if (!saved) {
-      throw new Error('수강계획을 찾을 수 없습니다.');
+      throw new Error('수강계획을 찾을 수 없어요.');
     }
   }
 
@@ -41,7 +41,7 @@ async function completeOnboarding(userId: string, input: CompleteOnboardingInput
   });
 
   if (!updatedUser) {
-    throw new Error('사용자를 찾을 수 없습니다.');
+    throw new Error('사용자를 찾을 수 없어요.');
   }
 
   // Upsert graduation requirements

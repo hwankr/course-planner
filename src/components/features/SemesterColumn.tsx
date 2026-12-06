@@ -169,12 +169,12 @@ export function getSemesterConfirmText(action: SemesterConfirmAction, title: str
   return action === 'clear'
     ? {
         title: `${title}를 비울까요?`,
-        description: `이 학기의 모든 과목(${courseCount}개)을 계획에서 뺍니다.`,
+        description: `이 학기의 모든 과목(${courseCount}개)을 계획에서 빼요.`,
         confirmLabel: '비우기',
       }
     : {
         title: `${title}를 삭제할까요?`,
-        description: `이 학기에 과목 ${courseCount}개가 있습니다. 학기와 과목이 모두 삭제됩니다.`,
+        description: `이 학기에 과목 ${courseCount}개가 있어요. 학기와 과목이 모두 삭제돼요.`,
         confirmLabel: '삭제',
       };
 }

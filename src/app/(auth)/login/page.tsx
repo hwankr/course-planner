@@ -43,12 +43,12 @@ export default function LoginPage() {
   useEffect(() => {
     const authError = new URLSearchParams(window.location.search).get('error');
     const messages: Record<string, string> = {
-      CredentialsSignin: '이메일 또는 비밀번호가 올바르지 않습니다. 다시 확인해주세요.',
-      OAuthAccountNotLinked: '이미 다른 로그인 방식으로 가입한 이메일입니다. 기존 방식으로 로그인해주세요.',
-      AccessDenied: '로그인 접근이 거부되었습니다. 계정 권한을 확인해주세요.',
-      Callback: '로그인을 완료하지 못했습니다. 다시 시도해주세요.',
+      CredentialsSignin: '이메일 또는 비밀번호가 올바르지 않아요. 다시 확인해주세요.',
+      OAuthAccountNotLinked: '이미 다른 로그인 방식으로 가입한 이메일이에요. 기존 방식으로 로그인해주세요.',
+      AccessDenied: '로그인 접근이 거부됐어요. 계정 권한을 확인해주세요.',
+      Callback: '로그인을 완료하지 못했어요. 다시 시도해주세요.',
     };
-    if (authError) setProblem({ field: null, message: messages[authError] || '로그인 중 오류가 발생했습니다. 다시 시도해주세요.' });
+    if (authError) setProblem({ field: null, message: messages[authError] || '로그인 중 오류가 발생했어요. 다시 시도해주세요.' });
     const info = detectInAppBrowser();
     const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
     setInAppInfo({ ...info, isIOS });
@@ -128,7 +128,7 @@ export default function LoginPage() {
         {inAppInfo.isInApp ? (
           <Notice as="div" role="note" size="md" className="flex flex-col gap-1.5">
             <p className="m-0 font-semibold text-ink">
-              {inAppInfo.appName || '앱'} 내 브라우저에서는 Google 로그인이 지원되지 않습니다.
+              {inAppInfo.appName || '앱'} 내 브라우저에서는 Google 로그인이 지원되지 않아요.
             </p>
             {inAppInfo.isIOS ? (
               <p className="m-0 text-[13px] leading-[19px]">
@@ -244,7 +244,7 @@ export default function LoginPage() {
             </Link>
           </span>
         </div>
-        <Notice as="p">비회원은 데이터가 이 브라우저에만 저장되고, 학과 통계에 반영되지 않습니다.</Notice>
+        <Notice as="p">비회원은 데이터가 이 브라우저에만 저장되고, 학과 통계에 반영되지 않아요.</Notice>
       </AuthPanel>
     </main>
   );

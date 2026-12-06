@@ -163,7 +163,7 @@ export function CustomCourseForm({ onClose, departmentId, availableCategories, f
 
           {createCourse.isError && (
             <Notice tone="negative" role="alert">
-              {createCourse.error?.message || '과목 생성에 실패했습니다.'}
+              {createCourse.error?.message || '과목 생성에 실패했어요.'}
             </Notice>
           )}
         </PlannerDialogBody>

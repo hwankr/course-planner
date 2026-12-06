@@ -46,7 +46,7 @@ export async function GET(request: Request) {
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '익명 계획을 불러오는데 실패했습니다.' },
+      { success: false, error: '익명 계획을 불러오는데 실패했어요.' },
       { status: 500 }
     );
   }

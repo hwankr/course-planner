@@ -25,7 +25,7 @@ type RegisterField = 'name' | 'email' | 'password' | 'confirmPassword';
 const ERROR_ID = 'register-error';
 const PASSWORD_HELP_ID = 'password-desc';
 const PASSWORD_RULE = /^(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9]).{8,}$/;
-const PASSWORD_RULE_MESSAGE = '비밀번호는 8자 이상이며, 대문자, 소문자, 숫자를 포함해야 합니다.';
+const PASSWORD_RULE_MESSAGE = '비밀번호는 8자 이상이며, 대문자, 소문자, 숫자를 포함해야 해요.';
 
 export default function RegisterPage() {
   const { register, isLoading } = useAuth();
@@ -58,7 +58,7 @@ export default function RegisterPage() {
         return PASSWORD_RULE.test(data.password) ? null : PASSWORD_RULE_MESSAGE;
       case 'confirmPassword':
         if (!data.confirmPassword) return '비밀번호 확인을 입력해주세요.';
-        return data.password === data.confirmPassword ? null : '비밀번호가 일치하지 않습니다.';
+        return data.password === data.confirmPassword ? null : '비밀번호가 일치하지 않아요.';
     }
   };
 
@@ -85,7 +85,7 @@ export default function RegisterPage() {
     if (!formData.password) return { field: 'password', message: '비밀번호를 입력해주세요.' };
     if (!formData.confirmPassword) return { field: 'confirmPassword', message: '비밀번호 확인을 입력해주세요.' };
     if (formData.password !== formData.confirmPassword) {
-      return { field: 'confirmPassword', message: '비밀번호가 일치하지 않습니다.' };
+      return { field: 'confirmPassword', message: '비밀번호가 일치하지 않아요.' };
     }
     if (!PASSWORD_RULE.test(formData.password)) {
       return { field: 'password', message: PASSWORD_RULE_MESSAGE };
@@ -116,7 +116,7 @@ export default function RegisterPage() {
         password: formData.password,
       });
     } catch (err) {
-      setProblem({ field: null, message: err instanceof Error ? err.message : '회원가입에 실패했습니다.' });
+      setProblem({ field: null, message: err instanceof Error ? err.message : '회원가입에 실패했어요.' });
     } finally {
       setIsSubmitting(false);
     }

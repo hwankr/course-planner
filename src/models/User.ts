@@ -13,7 +13,7 @@ const userSchema = new Schema<IUserDocument>(
   {
     email: {
       type: String,
-      required: [true, '이메일은 필수입니다.'],
+      required: [true, '이메일은 필수예요.'],
       unique: true,
       lowercase: true,
       trim: true,
@@ -24,7 +24,7 @@ const userSchema = new Schema<IUserDocument>(
     },
     name: {
       type: String,
-      required: [true, '이름은 필수입니다.'],
+      required: [true, '이름은 필수예요.'],
       trim: true,
     },
     image: {

@@ -299,7 +299,7 @@ export function SearchableSelect({
         >
           {filteredOptions.length === 0 ? (
             <div role="presentation" className="px-4 py-3 text-[13px] leading-[18px] text-ink-2 text-center">
-              검색 결과가 없습니다.
+              검색 결과가 없어요.
             </div>
           ) : (
             <>

@@ -79,7 +79,7 @@ const planSchema = new Schema<IPlanDocument>(
     user: {
       type: Schema.Types.ObjectId,
       ref: 'User',
-      required: [true, '사용자는 필수입니다.'],
+      required: [true, '사용자는 필수예요.'],
     },
     name: {
       type: String,

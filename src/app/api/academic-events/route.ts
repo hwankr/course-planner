@@ -45,16 +45,16 @@ export async function GET(request: Request) {
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '학사 일정을 불러오는데 실패했습니다.' },
+      { success: false, error: '학사 일정을 불러오는데 실패했어요.' },
       { status: 500 }
     );
   }
 }
 
 const createEventSchema = z.object({
-  title: z.string().min(1, '일정 제목은 필수입니다.').max(100),
+  title: z.string().min(1, '일정 제목은 필수예요.').max(100),
   description: z.string().max(500).optional(),
-  startDate: z.string().min(1, '시작 날짜는 필수입니다.'),
+  startDate: z.string().min(1, '시작 날짜는 필수예요.'),
   endDate: z.string().optional(),
   category: z.enum(['academic', 'registration', 'exam', 'holiday', 'other']),
   color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
@@ -66,7 +66,7 @@ export async function POST(request: Request) {
     const session = await getServerSession(authOptions);
     if (!session || !(await isActiveAdminSession(session))) {
       return NextResponse.json(
-        { success: false, error: '관리자 권한이 필요합니다.' },
+        { success: false, error: '관리자 권한이 필요해요.' },
         { status: 403 }
       );
     }
@@ -79,7 +79,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       data: event,
-      message: '학사 일정이 생성되었습니다.',
+      message: '학사 일정이 생성됐어요.',
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -91,7 +91,7 @@ export async function POST(request: Request) {
 
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '학사 일정 생성에 실패했습니다.' },
+      { success: false, error: '학사 일정 생성에 실패했어요.' },
       { status: 500 }
     );
   }

@@ -17,7 +17,7 @@ export async function GET() {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
       return NextResponse.json(
-        { success: false, error: '로그인이 필요합니다.' },
+        { success: false, error: '로그인이 필요해요.' },
         { status: 401 }
       );
     }
@@ -34,7 +34,7 @@ export async function GET() {
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '알림 수를 불러오는데 실패했습니다.' },
+      { success: false, error: '알림 수를 불러오는데 실패했어요.' },
       { status: 500 }
     );
   }

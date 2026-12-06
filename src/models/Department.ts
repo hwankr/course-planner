@@ -13,14 +13,14 @@ const departmentSchema = new Schema<IDepartmentDocument>(
   {
     code: {
       type: String,
-      required: [true, '학과 코드는 필수입니다.'],
+      required: [true, '학과 코드는 필수예요.'],
       unique: true,
       uppercase: true,
       trim: true,
     },
     name: {
       type: String,
-      required: [true, '학과명은 필수입니다.'],
+      required: [true, '학과명은 필수예요.'],
       trim: true,
     },
     college: {

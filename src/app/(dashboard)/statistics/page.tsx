@@ -132,14 +132,14 @@ export default function StatisticsPage() {
   if (errorCode === 'DEPARTMENT_NOT_SET') {
     return (
       <StatusSection title="학과를 설정해주세요" action={profileLink}>
-        학과별 수강 통계를 확인하려면 프로필에서 학과를 설정해야 합니다.
+        학과별 수강 통계를 확인하려면 프로필에서 학과를 설정해야 해요.
       </StatusSection>
     );
   }
 
   if (statsError || !statsData) {
     return (
-      <StatusSection title="통계를 불러오는데 실패했습니다">
+      <StatusSection title="통계를 불러오는데 실패했어요">
         잠시 후 다시 시도해주세요.
       </StatusSection>
     );
@@ -147,8 +147,8 @@ export default function StatisticsPage() {
 
   if (!statsData.data) {
     return (
-      <StatusSection title="통계 데이터를 찾을 수 없습니다" action={profileLink}>
-        설정된 학과 정보를 확인할 수 없습니다. 프로필에서 학과를 다시 설정해주세요.
+      <StatusSection title="통계 데이터를 찾을 수 없어요" action={profileLink}>
+        설정된 학과 정보를 확인할 수 없어요. 프로필에서 학과를 다시 설정해주세요.
       </StatusSection>
     );
   }
@@ -324,11 +324,11 @@ export default function StatisticsPage() {
             <div className="border-t border-line px-4 py-[18px] text-[14px] leading-5 text-ink-2 md:px-0">
               {stats.courseStats.length === 0 ? (
                 <>
-                  <p className="m-0 font-semibold text-ink">아직 수강 계획 데이터가 없습니다</p>
-                  <p className="m-0 mt-0.5">학과 학생들이 수강 계획을 작성하면 이곳에 인기 과목이 표시됩니다</p>
+                  <p className="m-0 font-semibold text-ink">아직 수강 계획 데이터가 없어요</p>
+                  <p className="m-0 mt-0.5">학과 학생들이 수강 계획을 작성하면 이곳에 인기 과목이 표시돼요</p>
                 </>
               ) : (
-                <p className="m-0">해당 조건에 맞는 과목이 없습니다.</p>
+                <p className="m-0">해당 조건에 맞는 과목이 없어요.</p>
               )}
             </div>
           ) : (
@@ -341,7 +341,7 @@ export default function StatisticsPage() {
 
           <div className={cn(PANEL_FOOTER, 'px-4 md:px-0')}>
             <span className="text-[13px] leading-[18px] text-ink-2">
-              해당 학과 전체 가입자 중 비율입니다 (빈 계획 포함) · 직접 추가한 과목은 빼고 공식 교과목만 집계해요
+              해당 학과 전체 가입자 중 비율이에요 (빈 계획 포함) · 직접 추가한 과목은 빼고 공식 교과목만 집계해요
             </span>
             {filteredCourses.length > INITIAL_VISIBLE && (
               <Button
@@ -366,10 +366,10 @@ export default function StatisticsPage() {
             <h2 id="avg-title" className={PANEL_TITLE}>
               학기별 평균 수강 현황
             </h2>
-            <p className={cn(PANEL_CAPTION, 'mb-4')}>같은 학과 학생들의 학기별 평균 수강 과목 수와 학점입니다</p>
+            <p className={cn(PANEL_CAPTION, 'mb-4')}>같은 학과 학생들의 학기별 평균 수강 과목 수와 학점이에요</p>
             {stats.semesterDistribution.length === 0 ? (
               <p className="m-0 border-t border-line pt-3.5 text-[14px] leading-5 text-ink-2">
-                아직 집계된 학기가 없습니다.
+                아직 집계된 학기가 없어요.
               </p>
             ) : (
               <SemesterAverageChart semesters={stats.semesterDistribution} />
@@ -386,7 +386,7 @@ export default function StatisticsPage() {
             {isGuest ? (
               <div className="flex flex-col gap-1 border-t border-line pt-3.5 pb-3">
                 <p className="m-0 text-[15px] leading-5 font-semibold text-ink">
-                  로그인하면 다른 학생들의 수강 계획을 열람할 수 있습니다
+                  로그인하면 다른 학생들의 수강 계획을 열람할 수 있어요
                 </p>
                 <p className="m-0 text-[14px] leading-5 text-ink-2">
                   회원가입 후 나의 계획을 등록하면, 같은 학과 학생들의 익명 수강 계획도 참고할 수 있어요.
@@ -411,7 +411,7 @@ export default function StatisticsPage() {
               </div>
             ) : plansError ? (
               <div role="alert" className="flex flex-col items-start gap-1 border-t border-line pt-3.5 pb-2">
-                <p className="m-0 text-[14px] leading-5 text-negative-strong">수강 계획을 불러오지 못했습니다.</p>
+                <p className="m-0 text-[14px] leading-5 text-negative-strong">수강 계획을 불러오지 못했어요.</p>
                 <Button
                   variant="textPrimary"
                   size="sm"
@@ -424,8 +424,8 @@ export default function StatisticsPage() {
               </div>
             ) : plans.length === 0 ? (
               <div className="border-t border-line pt-3.5 pb-3 text-[14px] leading-5 text-ink-2">
-                <p className="m-0 font-semibold text-ink">아직 공개된 수강 계획이 없습니다</p>
-                <p className="m-0 mt-0.5">학과 학생들이 수강 계획을 작성하면 이곳에 익명으로 표시됩니다</p>
+                <p className="m-0 font-semibold text-ink">아직 공개된 수강 계획이 없어요</p>
+                <p className="m-0 mt-0.5">학과 학생들이 수강 계획을 작성하면 이곳에 익명으로 표시돼요</p>
               </div>
             ) : (
               <>
@@ -453,7 +453,7 @@ export default function StatisticsPage() {
                 </ul>
 
                 <div className={PANEL_FOOTER}>
-                  <span className="text-[13px] leading-[18px] text-ink-2">모든 계획은 익명으로 표시됩니다</span>
+                  <span className="text-[13px] leading-[18px] text-ink-2">모든 계획은 익명으로 표시돼요</span>
                   {plansData && plansData.total > 3 && (
                     <Button
                       variant="textPrimary"

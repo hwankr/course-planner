@@ -30,7 +30,7 @@ export async function POST(request: Request, { params }: RouteParams) {
     const session = await getServerSession(authOptions);
     if (!session) {
       return NextResponse.json(
-        { success: false, error: '로그인이 필요합니다.' },
+        { success: false, error: '로그인이 필요해요.' },
         { status: 401 }
       );
     }
@@ -47,7 +47,7 @@ export async function POST(request: Request, { params }: RouteParams) {
     const existingPlan = await planService.findById(planId);
     if (!existingPlan || existingPlan.user.toString() !== session.user.id) {
       return NextResponse.json(
-        { success: false, error: '접근 권한이 없습니다.' },
+        { success: false, error: '접근 권한이 없어요.' },
         { status: 403 }
       );
     }
@@ -64,7 +64,7 @@ export async function POST(request: Request, { params }: RouteParams) {
     return NextResponse.json({
       success: true,
       data: plan,
-      message: '과목이 이동되었습니다.',
+      message: '과목이 이동됐어요.',
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -76,7 +76,7 @@ export async function POST(request: Request, { params }: RouteParams) {
 
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '과목 이동에 실패했습니다.' },
+      { success: false, error: '과목 이동에 실패했어요.' },
       { status: 500 }
     );
   }

@@ -136,7 +136,7 @@ export default function ContactPage() {
       });
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.error || '문의 제출에 실패했습니다.');
+        throw new Error(data.error || '문의 제출에 실패했어요.');
       }
       return res.json();
     },
@@ -145,11 +145,11 @@ export default function ContactPage() {
       setJustSubmitted(true);
       queryClient.invalidateQueries({ queryKey: ['my-feedback'] });
       queryClient.invalidateQueries({ queryKey: ['feedback-unread-count'] });
-      addToast({ type: 'success', message: '문의가 성공적으로 제출되었습니다.' });
+      addToast({ type: 'success', message: '문의가 성공적으로 제출됐어요.' });
     },
     onError: (error: Error) => {
       // 폼 안에 알린다 — 입력한 글은 그대로 남아 다시 제출할 수 있다
-      setSubmitError(error.message || '문의 제출에 실패했습니다.');
+      setSubmitError(error.message || '문의 제출에 실패했어요.');
     },
   });
 
@@ -158,7 +158,7 @@ export default function ContactPage() {
       const res = await fetch(`/api/feedback/${id}`, { method: 'DELETE' });
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.error || '문의 삭제에 실패했습니다.');
+        throw new Error(data.error || '문의 삭제에 실패했어요.');
       }
       return res.json();
     },
@@ -166,7 +166,7 @@ export default function ContactPage() {
       // 목록이 다시 그려진 뒤 대화상자를 닫아, 사라진 버튼 대신 이웃 문의의 삭제 버튼으로 포커스가 간다
       await queryClient.invalidateQueries({ queryKey: ['my-feedback'] });
       queryClient.invalidateQueries({ queryKey: ['feedback-unread-count'] });
-      addToast({ type: 'success', message: '문의가 삭제되었습니다.' });
+      addToast({ type: 'success', message: '문의가 삭제됐어요.' });
     },
   });
 
@@ -177,7 +177,7 @@ export default function ContactPage() {
       await deleteMutation.mutateAsync(pendingDelete.id);
       setPendingDelete(null);
     } catch (error) {
-      setDeleteError(error instanceof Error && error.message ? error.message : '문의 삭제에 실패했습니다.');
+      setDeleteError(error instanceof Error && error.message ? error.message : '문의 삭제에 실패했어요.');
     }
   };
 
@@ -193,7 +193,7 @@ export default function ContactPage() {
   let note = `${content.length} / ${MAX_LENGTH}자`;
   let noteClass = 'text-ink-2';
   if (justSubmitted && content.length === 0) {
-    note = '문의가 성공적으로 제출되었습니다.';
+    note = '문의가 성공적으로 제출됐어요.';
     noteClass = 'text-positive';
   } else if (trimmedLength > 0 && trimmedLength < MIN_LENGTH) {
     note = `${MIN_LENGTH}자 이상 입력해주세요 · ${content.length} / ${MAX_LENGTH}자`;
@@ -303,7 +303,7 @@ export default function ContactPage() {
             ) : (
               <div className="flex flex-col items-start gap-4">
                 <p className="m-0 text-[15px] leading-[23px] text-ink-2">
-                  문의를 남기려면 로그인이 필요합니다. 로그인 없이 보내려면 아래 이메일을 이용해 주세요.
+                  문의를 남기려면 로그인이 필요해요. 로그인 없이 보내려면 아래 이메일을 이용해 주세요.
                 </p>
                 <Link href="/login" className={buttonVariants({ size: 'lg' })}>
                   로그인하기
@@ -361,7 +361,7 @@ export default function ContactPage() {
 
             {showFeedbackRetry && (
               <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line py-3">
-                <p className="m-0 text-[14px] leading-5 text-negative-strong">문의 내역을 불러오지 못했습니다.</p>
+                <p className="m-0 text-[14px] leading-5 text-negative-strong">문의 내역을 불러오지 못했어요.</p>
                 {/* 요청 중에도 disabled 로 만들지 않는다 — 다시 실패하면 포커스가 이 버튼에 남는다 */}
                 <Button
                   type="button"
@@ -377,7 +377,7 @@ export default function ContactPage() {
 
             {!feedbackLoading && !feedbackError && feedbackItems.length === 0 && (
               <p id="fb-empty" tabIndex={-1} className="m-0 border-t border-line py-[18px] text-[14px] leading-5 text-ink-2">
-                아직 문의 내역이 없습니다.
+                아직 문의 내역이 없어요.
               </p>
             )}
 
@@ -437,7 +437,7 @@ export default function ContactPage() {
       {pendingDelete && (
         <ActionConfirmDialog
           idPrefix="feedback-delete"
-          title="이 문의를 삭제하시겠습니까?"
+          title="이 문의를 삭제할까요?"
           description={excerpt(pendingDelete.message)}
           confirmLabel="삭제"
           pendingLabel="삭제 중..."

@@ -10,7 +10,7 @@ process.env.GOOGLE_CLIENT_SECRET ||= 'test-google-client-secret';
 const EXPECTED_DUMMY_PASSWORD_HASH =
   '$2b$12$Pi89zBOq/7QIWXDuIlN/QeyU3dGf6rPhLmPCusA09xZ7QgcKQkA6q';
 const EXPECTED_LOGIN_FAILURE_MESSAGE =
-  '이메일 또는 비밀번호가 올바르지 않습니다. 잠시 후 다시 시도해주세요.';
+  '이메일 또는 비밀번호가 올바르지 않아요. 잠시 후 다시 시도해주세요.';
 
 interface CredentialInput {
   email: unknown;
@@ -1115,6 +1115,11 @@ test('old User lock state and credential-specific errors are absent', async () =
     'Google 계정으로 가입된 사용자입니다.',
     '비밀번호가 일치하지 않습니다.',
     '로그인 시도가 너무 많습니다.',
+    // 해요체로 바꾼 같은 문구도 다시 들어오면 안 된다
+    '등록되지 않은 이메일이에요.',
+    'Google 계정으로 가입된 사용자예요.',
+    '비밀번호가 일치하지 않아요.',
+    '로그인 시도가 너무 많아요.',
   ]) {
     assert.doesNotMatch(combined, new RegExp(forbidden));
   }

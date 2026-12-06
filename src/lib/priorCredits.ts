@@ -75,7 +75,7 @@ function trackSumLabel(majorType?: string): string {
     ...(majorType === 'minor' ? [CREDIT_FIELDS.earnedMinorCredits.label] : []),
     CREDIT_FIELDS.earnedGeneralCredits.label,
   ];
-  return labels.join(' + ');
+  return labels.join('·');
 }
 
 /**

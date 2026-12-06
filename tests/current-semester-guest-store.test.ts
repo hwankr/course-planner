@@ -208,7 +208,7 @@ test('the guest hook path updates the guest plan and the planner store, counts c
     [['a:completed', 'b:failed+nc'], ['c:completed'], ['d:completed']]
   );
   assert.deepEqual(setGuestCurrentSemester({ planId: plan.id, value: { kind: 'done' } }), { changed: 0, unchanged: true });
-  assert.throws(() => setGuestCurrentSemester({ planId: plan.id, value: { kind: 'semester', year: 1 } as unknown as CurrentSemester }), /올바르지 않습니다/);
+  assert.throws(() => setGuestCurrentSemester({ planId: plan.id, value: { kind: 'semester', year: 1 } as unknown as CurrentSemester }), /올바르지 않아요/);
 });
 
 // ============================================
@@ -253,14 +253,14 @@ test('a planId other than the current guest plan changes nothing (store and hook
   const plan = guest().plan!;
   usePlanStore.getState().setActivePlan({ id: plan.id, semesters: structuredClone(plan.semesters) });
   const view = JSON.stringify(usePlanStore.getState().activePlan);
-  assert.throws(() => setGuestCurrentSemester({ planId: 'other-plan', value: { kind: 'done' } }), /계획을 찾을 수 없습니다/);
+  assert.throws(() => setGuestCurrentSemester({ planId: 'other-plan', value: { kind: 'done' } }), /계획을 찾을 수 없어요/);
   assert.equal(JSON.stringify(guest().plan), before);
   assert.equal(JSON.stringify(usePlanStore.getState().activePlan), view);
   assert.equal(stored()?.currentSemester, undefined);
 
   // 비회원 계획이 없을 때도 같다
   useGuestPlanStore.setState({ plan: null });
-  assert.throws(() => setGuestCurrentSemester({ planId: plan.id, value: { kind: 'done' } }), /계획을 찾을 수 없습니다/);
+  assert.throws(() => setGuestCurrentSemester({ planId: plan.id, value: { kind: 'done' } }), /계획을 찾을 수 없어요/);
   assert.equal(guest().plan, null);
 });
 
@@ -301,7 +301,7 @@ test('guest: mutate and mutateAsync of useSetCurrentSemester do the same thing a
   mutation.mutate({ planId: plan.id, value: { kind: 'done' } });
   rows.push(['mutate', await settled(), guest().plan?.currentSemester]);
   // 다른 계획 ID: 둘 다 같은 오류, 아무것도 바뀌지 않음
-  await assert.rejects(mutation.mutateAsync({ planId: 'other-plan', value: NOW }), /계획을 찾을 수 없습니다/);
+  await assert.rejects(mutation.mutateAsync({ planId: 'other-plan', value: NOW }), /계획을 찾을 수 없어요/);
   rows.push(['mutateAsync other id', await settled(), guest().plan?.currentSemester]);
   mutation.mutate({ planId: 'other-plan', value: NOW });
   rows.push(['mutate other id', await settled(), guest().plan?.currentSemester]);
@@ -310,8 +310,8 @@ test('guest: mutate and mutateAsync of useSetCurrentSemester do the same thing a
     // 2학년 1학기는 저장된 상태와 같아 바뀌는 과목이 없다. 모든 학기 마침은 c · d 두 과목이 바뀐다
     ['mutateAsync', { changed: 0, unchanged: false }, NOW],
     ['mutate', { changed: 2, unchanged: false }, { kind: 'done' }],
-    ['mutateAsync other id', '계획을 찾을 수 없습니다.', { kind: 'done' }],
-    ['mutate other id', '계획을 찾을 수 없습니다.', { kind: 'done' }],
+    ['mutateAsync other id', '계획을 찾을 수 없어요.', { kind: 'done' }],
+    ['mutate other id', '계획을 찾을 수 없어요.', { kind: 'done' }],
   ]);
   assert.equal(fetchMock.mock.callCount(), 0);
   useGuestStore.setState({ isGuest: false });

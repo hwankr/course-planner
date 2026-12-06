@@ -19,8 +19,8 @@ export default function Error({
     <div className="flex min-h-[400px] min-w-0 items-center py-8">
       <ErrorPanel
         className="max-w-[560px]"
-        title="문제가 발생했습니다"
-        description="일시적인 오류가 발생했습니다. 다시 시도해주세요."
+        title="문제가 발생했어요"
+        description="일시적인 오류가 발생했어요. 다시 시도해주세요."
         details={process.env.NODE_ENV !== 'production' && error.message ? error.message : undefined}
         onRetry={() => reset()}
       />

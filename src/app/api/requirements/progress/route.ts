@@ -16,7 +16,7 @@ export async function GET(request: Request) {
     const session = await getServerSession(authOptions);
     if (!session) {
       return NextResponse.json(
-        { success: false, error: '로그인이 필요합니다.' },
+        { success: false, error: '로그인이 필요해요.' },
         { status: 401 }
       );
     }
@@ -26,7 +26,7 @@ export async function GET(request: Request) {
 
     if (!departmentId) {
       return NextResponse.json(
-        { success: false, error: '학과 ID는 필수입니다.' },
+        { success: false, error: '학과 ID는 필수예요.' },
         { status: 400 }
       );
     }
@@ -43,7 +43,7 @@ export async function GET(request: Request) {
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '졸업요건 현황을 불러오는데 실패했습니다.' },
+      { success: false, error: '졸업요건 현황을 불러오는데 실패했어요.' },
       { status: 500 }
     );
   }

@@ -21,7 +21,7 @@ export async function GET() {
     const session = await getServerSession(authOptions);
     if (!session) {
       return NextResponse.json(
-        { success: false, error: '로그인이 필요합니다.' },
+        { success: false, error: '로그인이 필요해요.' },
         { status: 401 }
       );
     }
@@ -35,7 +35,7 @@ export async function GET() {
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '졸업요건을 불러오는데 실패했습니다.' },
+      { success: false, error: '졸업요건을 불러오는데 실패했어요.' },
       { status: 500 }
     );
   }
@@ -75,7 +75,7 @@ const upsertSchema = z.object({
 .refine(data => {
   // 기이수 반영 기준 학기는 연도/학기 둘 다 있거나 둘 다 없어야 함
   return (data.priorCutoffYear == null) === (data.priorCutoffTerm == null);
-}, { message: '기이수 반영 기준 학기의 연도와 학기를 모두 지정해야 합니다.' })
+}, { message: '기이수 반영 기준 학기의 연도와 학기를 모두 지정해야 해요.' })
 .refine(data => {
   if (data.majorType === 'double') {
     return data.secondaryMajorCredits !== undefined && data.secondaryMajorRequiredMin !== undefined;
@@ -105,7 +105,7 @@ export async function PUT(request: Request) {
     const session = await getServerSession(authOptions);
     if (!session) {
       return NextResponse.json(
-        { success: false, error: '로그인이 필요합니다.' },
+        { success: false, error: '로그인이 필요해요.' },
         { status: 401 }
       );
     }
@@ -118,7 +118,7 @@ export async function PUT(request: Request) {
     return NextResponse.json({
       success: true,
       data: requirement,
-      message: '졸업요건이 저장되었습니다.',
+      message: '졸업요건이 저장됐어요.',
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -129,7 +129,7 @@ export async function PUT(request: Request) {
     }
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '졸업요건 저장에 실패했습니다.' },
+      { success: false, error: '졸업요건 저장에 실패했어요.' },
       { status: 500 }
     );
   }

@@ -257,13 +257,13 @@ test('member: the same value is not sent', async (t) => {
 test('member: a rejected save puts the value and every status back and reports the error', async (t) => {
   const queryClient = new QueryClient();
   t.mock.method(globalThis, 'fetch', async () =>
-    new Response(JSON.stringify({ success: false, error: '수강 중인 학기가 올바르지 않습니다.' }), { status: 400 })
+    new Response(JSON.stringify({ success: false, error: '수강 중인 학기가 올바르지 않아요.' }), { status: 400 })
   );
   for (const start of [decidedPlan(), undecidedPlan()]) {
     store().setActivePlan(structuredClone(start));
     await assert.rejects(
       createSetCurrentSemesterRunner(queryClient)({ planId: 'member-plan', value: { kind: 'semester', year: 1, term: 'spring' } }),
-      /수강 중인 학기가 올바르지 않습니다/
+      /수강 중인 학기가 올바르지 않아요/
     );
     assert.deepEqual(store().activePlan, start);
   }
@@ -293,7 +293,7 @@ test('member: an invalid value is refused before anything changes', async (t) =>
   store().setActivePlan(decidedPlan());
   await assert.rejects(
     createSetCurrentSemesterRunner(queryClient)({ planId: 'member-plan', value: { kind: 'semester', year: 9, term: 'spring' } as CurrentSemester }),
-    /수강 중인 학기가 올바르지 않습니다/
+    /수강 중인 학기가 올바르지 않아요/
   );
   assert.equal(fetchMock.mock.callCount(), 0);
   assert.deepEqual(store().activePlan, decidedPlan());

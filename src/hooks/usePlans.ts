@@ -58,7 +58,7 @@ async function resetPlan(id: string): Promise<IPlan> {
 
 async function addCourseToPlan(params: AddCourseToSemesterInput): Promise<IPlan> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    throw new Error('오프라인 상태입니다. 과목이 저장되지 않았습니다. 연결 후 다시 추가해주세요.');
+    throw new Error('오프라인 상태예요. 과목이 저장되지 않았어요. 연결 후 다시 추가해주세요.');
   }
   const { planId, year, term, courseId, departmentId } = params;
 
@@ -114,7 +114,7 @@ async function patchCurrentSemester(planId: string, value: CurrentSemester): Pro
   const result: ApiResponse<IPlan> = await response.json();
 
   if (!result.success || !result.data) {
-    throw new Error(result.error || '수강 중인 학기를 저장하지 못했습니다.');
+    throw new Error(result.error || '수강 중인 학기를 저장하지 못했어요.');
   }
 
   return result.data;
@@ -139,7 +139,7 @@ async function moveCourseBetweenSemesters(params: {
   const result: ApiResponse<IPlan> = await response.json();
 
   if (!result.success || !result.data) {
-    throw new Error(result.error || '과목 이동에 실패했습니다.');
+    throw new Error(result.error || '과목 이동에 실패했어요.');
   }
 
   return result.data;
@@ -478,8 +478,8 @@ export interface SetCurrentSemesterResult {
   unchanged: boolean;
 }
 
-const INVALID_CURRENT_SEMESTER = '수강 중인 학기가 올바르지 않습니다.';
-const PLAN_NOT_FOUND = '계획을 찾을 수 없습니다.';
+const INVALID_CURRENT_SEMESTER = '수강 중인 학기가 올바르지 않아요.';
+const PLAN_NOT_FOUND = '계획을 찾을 수 없어요.';
 
 /**
  * 회원: 수강 중인 학기 저장. 스토어에 먼저 반영(낙관적) → PATCH /api/plans/:id/current-semester.

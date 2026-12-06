@@ -27,7 +27,7 @@ export async function GET() {
     const session = await getServerSession(authOptions);
     if (!session) {
       return NextResponse.json(
-        { success: false, error: '인증이 필요합니다.' },
+        { success: false, error: '인증이 필요해요.' },
         { status: 401 }
       );
     }
@@ -35,7 +35,7 @@ export async function GET() {
     const user = await userService.findById(session.user.id);
     if (!user) {
       return NextResponse.json(
-        { success: false, error: '사용자를 찾을 수 없습니다.' },
+        { success: false, error: '사용자를 찾을 수 없어요.' },
         { status: 404 }
       );
     }
@@ -58,7 +58,7 @@ export async function GET() {
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '사용자 정보를 불러오는데 실패했습니다.' },
+      { success: false, error: '사용자 정보를 불러오는데 실패했어요.' },
       { status: 500 }
     );
   }
@@ -78,7 +78,7 @@ export async function PATCH(request: Request) {
     const session = await getServerSession(authOptions);
     if (!session) {
       return NextResponse.json(
-        { success: false, error: '인증이 필요합니다.' },
+        { success: false, error: '인증이 필요해요.' },
         { status: 401 }
       );
     }
@@ -89,7 +89,7 @@ export async function PATCH(request: Request) {
     const updatedUser = await userService.update(session.user.id, validatedData);
     if (!updatedUser) {
       return NextResponse.json(
-        { success: false, error: '사용자를 찾을 수 없습니다.' },
+        { success: false, error: '사용자를 찾을 수 없어요.' },
         { status: 404 }
       );
     }
@@ -108,7 +108,7 @@ export async function PATCH(request: Request) {
         majorType: updatedUser.majorType,
         secondaryDepartment: updatedUser.secondaryDepartment,
       },
-      message: '프로필이 업데이트되었습니다.',
+      message: '프로필이 업데이트됐어요.',
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -120,7 +120,7 @@ export async function PATCH(request: Request) {
 
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '프로필 업데이트에 실패했습니다.' },
+      { success: false, error: '프로필 업데이트에 실패했어요.' },
       { status: 500 }
     );
   }
@@ -131,7 +131,7 @@ export async function DELETE() {
     const session = await getServerSession(authOptions);
     if (!session) {
       return NextResponse.json(
-        { success: false, error: '인증이 필요합니다.' },
+        { success: false, error: '인증이 필요해요.' },
         { status: 401 }
       );
     }
@@ -140,7 +140,7 @@ export async function DELETE() {
 
     return NextResponse.json({
       success: true,
-      message: '계정이 삭제되었습니다.',
+      message: '계정이 삭제됐어요.',
     });
   } catch (error) {
     if (error instanceof UserSecurityError) {
@@ -152,7 +152,7 @@ export async function DELETE() {
 
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '계정 삭제에 실패했습니다.' },
+      { success: false, error: '계정 삭제에 실패했어요.' },
       { status: 500 }
     );
   }

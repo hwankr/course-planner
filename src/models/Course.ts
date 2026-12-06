@@ -13,20 +13,20 @@ const courseSchema = new Schema<ICourseDocument>(
   {
     code: {
       type: String,
-      required: [true, '과목 코드는 필수입니다.'],
+      required: [true, '과목 코드는 필수예요.'],
       uppercase: true,
       trim: true,
     },
     name: {
       type: String,
-      required: [true, '과목명은 필수입니다.'],
+      required: [true, '과목명은 필수예요.'],
       trim: true,
     },
     credits: {
       type: Number,
-      required: [true, '학점은 필수입니다.'],
-      min: [1, '학점은 1 이상이어야 합니다.'],
-      max: [12, '학점은 12 이하여야 합니다.'],
+      required: [true, '학점은 필수예요.'],
+      min: [1, '학점은 1 이상이어야 해요.'],
+      max: [12, '학점은 12 이하여야 해요.'],
     },
     department: {
       type: Schema.Types.ObjectId,
@@ -55,8 +55,8 @@ const courseSchema = new Schema<ICourseDocument>(
     },
     recommendedYear: {
       type: Number,
-      min: [1, '학년은 1 이상이어야 합니다.'],
-      max: [6, '학년은 6 이하여야 합니다.'],
+      min: [1, '학년은 1 이상이어야 해요.'],
+      max: [6, '학년은 6 이하여야 해요.'],
     },
     recommendedSemester: {
       type: String,

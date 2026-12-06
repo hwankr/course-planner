@@ -199,7 +199,7 @@ test('creating a semester, a custom course or adding a course still stops the im
 test('a changed member plan stops before anything is written; a custom course without its source is skipped', async () => {
   const server = memberServer({ _id: 'p-member', semesters: [] });
   const moved = await runImport(server, guestPlan(), { planId: 'another-plan', customIds: {} });
-  assert.deepEqual(moved.result, { ok: false, error: '계획이 변경되었습니다. 페이지를 새로고침해주세요.' });
+  assert.deepEqual(moved.result, { ok: false, error: '계획이 변경됐어요. 페이지를 새로고침해주세요.' });
   assert.deepEqual(server.calls, [{ method: 'GET', path: '/api/plans' }]);
 
   const orphan = guestPlan();

@@ -92,7 +92,7 @@ export function rateLimitResponse(): Response {
   return Response.json(
     {
       success: false,
-      error: '요청 횟수 제한을 초과했습니다. 잠시 후 다시 시도해주세요.'
+      error: '요청 횟수 제한을 초과했어요. 잠시 후 다시 시도해주세요.'
     },
     { status: 429 }
   );

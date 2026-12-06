@@ -24,14 +24,14 @@ export async function GET(request: NextRequest) {
     if (departmentId && !isValidObjectId(departmentId)) return invalidIdResponse('학과 ID');
     if ((majorType && !['single', 'double', 'minor'].includes(majorType)) ||
         (track && !['primary', 'secondary'].includes(track))) {
-      return NextResponse.json({ success: false, error: '유효하지 않은 전공 유형입니다.' }, { status: 400 });
+      return NextResponse.json({ success: false, error: '유효하지 않은 전공 유형이에요.' }, { status: 400 });
     }
     if ((departmentId || (college && departmentName)) && majorType) {
       const data = await departmentRequirementService.getAutoFill({
         departmentId, college: college || undefined, departmentName: departmentName || undefined,
         majorType, track: track as 'primary' | 'secondary' | undefined, year,
       });
-      if (!data) return NextResponse.json({ success: false, error: '학과를 찾을 수 없습니다.' }, { status: 404 });
+      if (!data) return NextResponse.json({ success: false, error: '학과를 찾을 수 없어요.' }, { status: 404 });
       return NextResponse.json({ success: true, data });
     }
 
@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
     if (college && departmentName) {
       const doc = await departmentRequirementService.findByDepartmentName(college, departmentName, year);
       if (!doc) {
-        return NextResponse.json({ success: false, error: '학과를 찾을 수 없습니다.' }, { status: 404 });
+        return NextResponse.json({ success: false, error: '학과를 찾을 수 없어요.' }, { status: 404 });
       }
       return NextResponse.json({ success: true, data: doc });
     }
@@ -51,6 +51,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ success: true, data: departments });
   } catch (error) {
     Sentry.captureException(error);
-    return NextResponse.json({ success: false, error: '서버 오류가 발생했습니다.' }, { status: 500 });
+    return NextResponse.json({ success: false, error: '서버 오류가 발생했어요.' }, { status: 500 });
   }
 }

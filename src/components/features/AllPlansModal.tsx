@@ -82,7 +82,7 @@ export function AllPlansModal({ isOpen, onClose, departmentId, fallbackFocus }: 
         <PlannerDialogBody className="pt-3 pb-4">
           {isError && (
             <div role="alert" className="flex flex-col items-start gap-1 pb-3">
-              <p className="m-0 text-[14px] leading-5 text-negative-strong">수강 계획을 불러오지 못했습니다.</p>
+              <p className="m-0 text-[14px] leading-5 text-negative-strong">수강 계획을 불러오지 못했어요.</p>
               <Button
                 variant="textPrimary"
                 size="sm"
@@ -148,8 +148,8 @@ export function AllPlansModal({ isOpen, onClose, departmentId, fallbackFocus }: 
 
               {!isError && plansData && plans.length === 0 && (
                 <div className="flex flex-col gap-1 py-12 text-center">
-                  <p className="m-0 text-[15px] font-semibold text-ink">아직 공개된 수강 계획이 없습니다</p>
-                  <p className="m-0 text-[13px] leading-[18px] text-ink-2">학과 학생들이 수강 계획을 작성하면 이곳에 익명으로 표시됩니다</p>
+                  <p className="m-0 text-[15px] font-semibold text-ink">아직 공개된 수강 계획이 없어요</p>
+                  <p className="m-0 text-[13px] leading-[18px] text-ink-2">학과 학생들이 수강 계획을 작성하면 이곳에 익명으로 표시돼요</p>
                 </div>
               )}
             </>
@@ -159,7 +159,7 @@ export function AllPlansModal({ isOpen, onClose, departmentId, fallbackFocus }: 
         {/* Footer */}
         <div className="flex shrink-0 items-start gap-1.5 border-t border-line px-5 py-3 text-[12px] leading-4 text-ink-2 md:px-6">
           <Info aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
-          <p className="m-0">모든 계획은 익명으로 표시되며, 작성자의 개인정보는 포함되지 않습니다.</p>
+          <p className="m-0">모든 계획은 익명으로 표시되며, 작성자의 개인정보는 포함되지 않아요.</p>
         </div>
       </PlannerDialog>
 

@@ -32,8 +32,8 @@ export interface IDepartmentRequirementDocument extends mongoose.Document {
 
 const departmentRequirementSchema = new Schema<IDepartmentRequirementDocument>(
   {
-    college: { type: String, required: [true, '대학명은 필수입니다.'] },
-    departmentName: { type: String, required: [true, '학과명은 필수입니다.'] },
+    college: { type: String, required: [true, '대학명은 필수예요.'] },
+    departmentName: { type: String, required: [true, '학과명은 필수예요.'] },
     year: { type: Number, required: true, default: 2025 },
     generalCredits: { type: Number, default: null },
 
@@ -51,7 +51,7 @@ const departmentRequirementSchema = new Schema<IDepartmentRequirementDocument>(
       primaryMajorMin: { type: Number, default: null },
     },
 
-    totalCredits: { type: Number, required: [true, '졸업학점은 필수입니다.'] },
+    totalCredits: { type: Number, required: [true, '졸업학점은 필수예요.'] },
     availableMajorTypes: [{ type: String, enum: ['single', 'double', 'minor'] }],
   },
   { timestamps: true }

@@ -414,7 +414,7 @@ export function CourseCatalog({ planCourseIds, onClickAdd, onRemove, focusedSeme
       ? (deptFilter === 'secondary' && secondaryDepartment
         ? `${majorType === 'double' ? '복수전공' : '부전공'}: ${secondaryDepartmentName || '학과'} 커리큘럼`
         : `${primaryDepartmentName || '내 학과'} 커리큘럼`)
-      : '학과를 설정하면 커리큘럼이 표시됩니다';
+      : '학과를 설정하면 커리큘럼이 표시돼요';
 
   const hasSecondary = Boolean(secondaryDepartment && majorType !== 'single');
   const deptOptions: Array<{ value: 'primary' | 'secondary' | 'common'; label: string }> = [
@@ -556,7 +556,7 @@ export function CourseCatalog({ planCourseIds, onClickAdd, onRemove, focusedSeme
         </div>
         {showCurriculumInfo && (
           <p className="m-0 text-[12px] leading-4 text-ink-2">
-            본 커리큘럼은 {effectiveCurriculumYear}년 기준이며, 실제와 누락·차이가 있을 수 있습니다.
+            본 커리큘럼은 {effectiveCurriculumYear}년 기준이며, 실제와 누락·차이가 있을 수 있어요.
           </p>
         )}
       </div>
@@ -567,7 +567,7 @@ export function CourseCatalog({ planCourseIds, onClickAdd, onRemove, focusedSeme
           <Link href="/profile" className="font-semibold text-accent underline-offset-2 hover:text-accent-hover hover:underline">
             프로필 설정
           </Link>
-          에서 학과를 선택하면 해당 학과의 커리큘럼이 표시됩니다.
+          에서 학과를 선택하면 해당 학과의 커리큘럼이 표시돼요.
         </p>
       )}
 
@@ -613,13 +613,13 @@ export function CourseCatalog({ planCourseIds, onClickAdd, onRemove, focusedSeme
               ))}
             </ul>
             <p className="m-0 border-t border-line pt-3 text-[12px] leading-4 text-ink-2">
-              추가된 과목은 졸업요건에 자동 반영됩니다. 교양선택→교양학점, 자유선택→전체학점
+              추가된 과목은 졸업요건에 자동 반영돼요. 교양선택→교양학점, 자유선택→전체학점
             </p>
           </div>
         ) : isLoading ? (
           statusRow('과목을 불러오는 중이에요')
         ) : error ? (
-          statusRow('과목을 불러오는데 실패했습니다. 다시 시도해주세요.', 'negative')
+          statusRow('과목을 불러오는데 실패했어요. 다시 시도해주세요.', 'negative')
         ) : filteredCourses.length === 0 ? (
           statusRow(searchTerm ? '검색 결과가 없어요' : '과목이 없어요')
         ) : isGroupedView ? (

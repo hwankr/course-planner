@@ -184,7 +184,7 @@ test('setCurrentSemester: a missing plan is null, an invalid value is a PlanInpu
   for (const value of [null, {}, { kind: 'semester', year: 7, term: 'spring' }, { kind: 'semester', year: 1, term: 'winter' }, 'done']) {
     await assert.rejects(planService.setCurrentSemester(planId, value), (error: unknown) => {
       assert.ok(error instanceof PlanInputError);
-      assert.equal(error.message, '수강 중인 학기가 올바르지 않습니다.');
+      assert.equal(error.message, '수강 중인 학기가 올바르지 않아요.');
       return true;
     });
   }
@@ -286,12 +286,12 @@ test('updateCourseStatus in a decided plan rejects courses in the current and la
   const before = statusOf(plan);
 
   const rejected: Array<[number, Term, number, Status, string]> = [
-    [2, 'spring', 2, 'completed', '지난 학기 과목만 이수 여부를 바꿀 수 있습니다.'],
-    [2, 'spring', 2, 'failed', '지난 학기 과목만 이수 여부를 바꿀 수 있습니다.'],
-    [2, 'fall', 3, 'completed', '지난 학기 과목만 이수 여부를 바꿀 수 있습니다.'],
-    [2, 'fall', 3, 'enrolled', '지난 학기 과목만 이수 여부를 바꿀 수 있습니다.'],
-    [1, 'spring', 0, 'planned', '지난 학기 과목은 이수 또는 미이수로만 바꿀 수 있습니다.'],
-    [1, 'spring', 0, 'enrolled', '지난 학기 과목은 이수 또는 미이수로만 바꿀 수 있습니다.'],
+    [2, 'spring', 2, 'completed', '지난 학기 과목만 이수 여부를 바꿀 수 있어요.'],
+    [2, 'spring', 2, 'failed', '지난 학기 과목만 이수 여부를 바꿀 수 있어요.'],
+    [2, 'fall', 3, 'completed', '지난 학기 과목만 이수 여부를 바꿀 수 있어요.'],
+    [2, 'fall', 3, 'enrolled', '지난 학기 과목만 이수 여부를 바꿀 수 있어요.'],
+    [1, 'spring', 0, 'planned', '지난 학기 과목은 이수 또는 미이수로만 바꿀 수 있어요.'],
+    [1, 'spring', 0, 'enrolled', '지난 학기 과목은 이수 또는 미이수로만 바꿀 수 있어요.'],
   ];
   for (const [year, term, index, status, message] of rejected) {
     await assert.rejects(planService.updateCourseStatus(planId, year, term, ids[index], status, 'B'), (error: unknown) => {

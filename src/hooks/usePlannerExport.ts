@@ -161,7 +161,7 @@ export function usePlannerExport({
       } catch (error) {
         Sentry.captureException(error);
         useToastStore.getState().addToast({
-          message: '내보내기에 실패했습니다.',
+          message: '내보내기에 실패했어요.',
           type: 'warning',
           duration: 3000,
         });

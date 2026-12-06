@@ -19,7 +19,7 @@ const MAX_LIST_ITEMS = 4;
 const truncate = (text: string, max = 140) =>
   text.length <= max ? text : text.slice(0, max) + '...';
 
-const HEADER_DESCRIPTION = '새로 생긴 기능과 고친 점을 모아둡니다.';
+const HEADER_DESCRIPTION = '새로 생긴 기능과 고친 점을 모아둬요.';
 
 /** 버전 한 줄의 칸 배치 (목록 · 뼈대 공통) */
 const ROW = 'relative flex flex-wrap items-baseline gap-x-8 gap-y-2.5 border-t border-line py-6 first:border-t-0';
@@ -38,7 +38,7 @@ export default function PatchNotesPage() {
     queryKey: ['patch-notes'],
     queryFn: async () => {
       const res = await fetch('/api/patch-notes');
-      if (!res.ok) throw Object.assign(new Error('업데이트 소식을 불러올 수 없습니다.'), { status: res.status });
+      if (!res.ok) throw Object.assign(new Error('업데이트 소식을 불러올 수 없어요.'), { status: res.status });
       return res.json();
     },
     enabled: !authLoading,
@@ -77,7 +77,7 @@ export default function PatchNotesPage() {
         ) : (
           <div className={cn(PATCH_NOTE_PANEL, 'py-6')}>
             <p role="alert" className="m-0 text-[15px] leading-[23px] text-negative-strong">
-              업데이트 소식을 불러오는 중 오류가 발생했습니다.
+              업데이트 소식을 불러오는 중 오류가 발생했어요.
             </p>
           </div>
         )}
@@ -93,7 +93,7 @@ export default function PatchNotesPage() {
 
       {patchNotes.length === 0 ? (
         <div className={cn(PATCH_NOTE_PANEL, 'py-6')}>
-          <p className="m-0 text-[15px] leading-[23px] text-ink-2">등록된 업데이트 소식이 없습니다.</p>
+          <p className="m-0 text-[15px] leading-[23px] text-ink-2">등록된 업데이트 소식이 없어요.</p>
         </div>
       ) : (
         <ul className={cn(PATCH_NOTE_PANEL, 'm-0 list-none')}>

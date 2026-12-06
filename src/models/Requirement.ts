@@ -14,11 +14,11 @@ const requirementSchema = new Schema<IRequirementDocument>(
     department: {
       type: Schema.Types.ObjectId,
       ref: 'Department',
-      required: [true, '학과는 필수입니다.'],
+      required: [true, '학과는 필수예요.'],
     },
     name: {
       type: String,
-      required: [true, '요건 이름은 필수입니다.'],
+      required: [true, '요건 이름은 필수예요.'],
       trim: true,
     },
     category: {
@@ -32,12 +32,12 @@ const requirementSchema = new Schema<IRequirementDocument>(
         'free_elective',
         'teaching',
       ] as RequirementCategory[],
-      required: [true, '카테고리는 필수입니다.'],
+      required: [true, '카테고리는 필수예요.'],
     },
     requiredCredits: {
       type: Number,
-      required: [true, '필요 학점은 필수입니다.'],
-      min: [0, '학점은 0 이상이어야 합니다.'],
+      required: [true, '필요 학점은 필수예요.'],
+      min: [0, '학점은 0 이상이어야 해요.'],
     },
     description: {
       type: String,

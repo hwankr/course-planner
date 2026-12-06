@@ -16,7 +16,7 @@ export async function POST() {
     const session = await getServerSession(authOptions);
     if (!session) {
       return NextResponse.json(
-        { success: false, error: '로그인이 필요합니다.' },
+        { success: false, error: '로그인이 필요해요.' },
         { status: 401 }
       );
     }
@@ -25,7 +25,7 @@ export async function POST() {
     const existing = await graduationRequirementService.findByUser(session.user.id);
     if (existing) {
       return NextResponse.json(
-        { success: false, error: '이미 졸업요건이 설정되어 있습니다.' },
+        { success: false, error: '이미 졸업요건이 설정되어 있어요.' },
         { status: 400 }
       );
     }
@@ -35,12 +35,12 @@ export async function POST() {
     return NextResponse.json({
       success: true,
       data: requirement,
-      message: '기본 졸업요건이 생성되었습니다.',
+      message: '기본 졸업요건이 생성됐어요.',
     });
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '기본 졸업요건 생성에 실패했습니다.' },
+      { success: false, error: '기본 졸업요건 생성에 실패했어요.' },
       { status: 500 }
     );
   }

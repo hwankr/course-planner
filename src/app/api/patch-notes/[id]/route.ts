@@ -32,7 +32,7 @@ export async function GET(request: Request, { params }: RouteParams) {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
       return NextResponse.json(
-        { success: false, error: '로그인이 필요합니다.' },
+        { success: false, error: '로그인이 필요해요.' },
         { status: 401 }
       );
     }
@@ -43,7 +43,7 @@ export async function GET(request: Request, { params }: RouteParams) {
     const patchNote = await patchNoteService.findById(id);
     if (!patchNote) {
       return NextResponse.json(
-        { success: false, error: '업데이트 소식을 찾을 수 없습니다.' },
+        { success: false, error: '업데이트 소식을 찾을 수 없어요.' },
         { status: 404 }
       );
     }
@@ -51,7 +51,7 @@ export async function GET(request: Request, { params }: RouteParams) {
     // 일반 사용자는 발행된 업데이트 소식만 조회 가능
     if (patchNote.status === 'draft' && !(await isActiveAdminSession(session))) {
       return NextResponse.json(
-        { success: false, error: '업데이트 소식을 찾을 수 없습니다.' },
+        { success: false, error: '업데이트 소식을 찾을 수 없어요.' },
         { status: 404 }
       );
     }
@@ -60,7 +60,7 @@ export async function GET(request: Request, { params }: RouteParams) {
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '업데이트 소식을 불러오는데 실패했습니다.' },
+      { success: false, error: '업데이트 소식을 불러오는데 실패했어요.' },
       { status: 500 }
     );
   }
@@ -71,13 +71,13 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
       return NextResponse.json(
-        { success: false, error: '로그인이 필요합니다.' },
+        { success: false, error: '로그인이 필요해요.' },
         { status: 401 }
       );
     }
     if (!(await isActiveAdminSession(session))) {
       return NextResponse.json(
-        { success: false, error: '관리자 권한이 필요합니다.' },
+        { success: false, error: '관리자 권한이 필요해요.' },
         { status: 403 }
       );
     }
@@ -91,7 +91,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     const patchNote = await patchNoteService.update(id, validated);
     if (!patchNote) {
       return NextResponse.json(
-        { success: false, error: '업데이트 소식을 찾을 수 없습니다.' },
+        { success: false, error: '업데이트 소식을 찾을 수 없어요.' },
         { status: 404 }
       );
     }
@@ -107,7 +107,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
 
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '업데이트 소식 수정에 실패했습니다.' },
+      { success: false, error: '업데이트 소식 수정에 실패했어요.' },
       { status: 500 }
     );
   }
@@ -118,13 +118,13 @@ export async function DELETE(request: Request, { params }: RouteParams) {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
       return NextResponse.json(
-        { success: false, error: '로그인이 필요합니다.' },
+        { success: false, error: '로그인이 필요해요.' },
         { status: 401 }
       );
     }
     if (!(await isActiveAdminSession(session))) {
       return NextResponse.json(
-        { success: false, error: '관리자 권한이 필요합니다.' },
+        { success: false, error: '관리자 권한이 필요해요.' },
         { status: 403 }
       );
     }
@@ -135,16 +135,16 @@ export async function DELETE(request: Request, { params }: RouteParams) {
     const deleted = await patchNoteService.deleteById(id);
     if (!deleted) {
       return NextResponse.json(
-        { success: false, error: '업데이트 소식을 찾을 수 없습니다.' },
+        { success: false, error: '업데이트 소식을 찾을 수 없어요.' },
         { status: 404 }
       );
     }
 
-    return NextResponse.json({ success: true, message: '업데이트 소식이 삭제되었습니다.' });
+    return NextResponse.json({ success: true, message: '업데이트 소식이 삭제됐어요.' });
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '업데이트 소식 삭제에 실패했습니다.' },
+      { success: false, error: '업데이트 소식 삭제에 실패했어요.' },
       { status: 500 }
     );
   }

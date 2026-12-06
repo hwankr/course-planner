@@ -247,7 +247,7 @@ async function createOfficial(input: OfficialCourseInput): Promise<ICourseDocume
       const department = await Department.exists({ _id: input.department, isActive: true }).session(session);
       if (!department) throw new Error('활성 학과를 선택해주세요.');
       const existing = await Course.findOne({ code: input.code.toUpperCase(), createdBy: null }).session(session);
-      if (existing) throw new Error('이미 존재하는 과목 코드입니다.');
+      if (existing) throw new Error('이미 존재하는 과목 코드예요.');
       const { curriculumYear, ...courseData } = input;
       const [course] = await Course.create([{ ...courseData, code: input.code.toUpperCase() }], { session });
       await DepartmentCurriculum.create([{
@@ -299,7 +299,7 @@ async function create(input: CreateCourseInput): Promise<ICourseDocument> {
     createdBy: input.createdBy || null,
   });
   if (existingCourse) {
-    throw new Error('이미 존재하는 과목 코드입니다.');
+    throw new Error('이미 존재하는 과목 코드예요.');
   }
 
   const courseData: Record<string, unknown> = {

@@ -67,7 +67,7 @@ export function Footer() {
           <span className="text-[13px] leading-[18px] text-on-navy-2">
             {'©'} {new Date().getFullYear()} YU 수강 플래너. All rights reserved.
           </span>
-          <span className="text-[12px] leading-4 text-on-navy-2">이 서비스는 영남대학교 공식 서비스가 아닙니다</span>
+          <span className="text-[12px] leading-4 text-on-navy-2">이 서비스는 영남대학교 공식 서비스가 아니에요</span>
         </div>
       </div>
     </footer>

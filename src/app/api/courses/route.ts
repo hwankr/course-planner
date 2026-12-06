@@ -63,7 +63,7 @@ export async function GET(request: Request) {
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '과목 목록을 불러오는데 실패했습니다.' },
+      { success: false, error: '과목 목록을 불러오는데 실패했어요.' },
       { status: 500 }
     );
   }
@@ -72,8 +72,8 @@ export async function GET(request: Request) {
 const createCourseSchema = z.object({
   official: z.boolean().optional(),
   curriculumYear: z.coerce.number().int().min(2020).max(2100).optional(),
-  code: z.string().min(1, '과목 코드는 필수입니다.'),
-  name: z.string().min(1, '과목명은 필수입니다.'),
+  code: z.string().min(1, '과목 코드는 필수예요.'),
+  name: z.string().min(1, '과목명은 필수예요.'),
   credits: z.coerce.number().min(1).max(12),
   department: z.string().min(1).optional(),
   prerequisites: z.array(z.string()).optional(),
@@ -89,7 +89,7 @@ export async function POST(request: Request) {
     const session = await getServerSession(authOptions);
     if (!session) {
       return NextResponse.json(
-        { success: false, error: '인증이 필요합니다.' },
+        { success: false, error: '인증이 필요해요.' },
         { status: 401 }
       );
     }
@@ -100,7 +100,7 @@ export async function POST(request: Request) {
     let course;
     if (validatedData.official) {
       if (!(await isActiveAdminSession(session))) {
-        return NextResponse.json({ success: false, error: '관리자 권한이 필요합니다.' }, { status: 403 });
+        return NextResponse.json({ success: false, error: '관리자 권한이 필요해요.' }, { status: 403 });
       }
       const official = createCourseSchema.extend({
         department: z.string().regex(/^[a-f\d]{24}$/i, '학과를 선택해주세요.'),
@@ -118,7 +118,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       data: course,
-      message: '과목이 생성되었습니다.',
+      message: '과목이 생성됐어요.',
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -130,7 +130,7 @@ export async function POST(request: Request) {
 
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '과목 생성에 실패했습니다.' },
+      { success: false, error: '과목 생성에 실패했어요.' },
       { status: 500 }
     );
   }

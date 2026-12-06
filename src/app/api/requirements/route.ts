@@ -21,7 +21,7 @@ export async function GET(request: Request) {
 
     if (!departmentId) {
       return NextResponse.json(
-        { success: false, error: '학과 ID는 필수입니다.' },
+        { success: false, error: '학과 ID는 필수예요.' },
         { status: 400 }
       );
     }
@@ -35,15 +35,15 @@ export async function GET(request: Request) {
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '졸업요건을 불러오는데 실패했습니다.' },
+      { success: false, error: '졸업요건을 불러오는데 실패했어요.' },
       { status: 500 }
     );
   }
 }
 
 const createRequirementSchema = z.object({
-  department: z.string().min(1, '학과는 필수입니다.'),
-  name: z.string().min(1, '요건 이름은 필수입니다.'),
+  department: z.string().min(1, '학과는 필수예요.'),
+  name: z.string().min(1, '요건 이름은 필수예요.'),
   category: z.enum([
     'major_required',
     'major_compulsory',
@@ -63,7 +63,7 @@ export async function POST(request: Request) {
     const session = await getServerSession(authOptions);
     if (!session || !(await isActiveAdminSession(session))) {
       return NextResponse.json(
-        { success: false, error: '관리자 권한이 필요합니다.' },
+        { success: false, error: '관리자 권한이 필요해요.' },
         { status: 403 }
       );
     }
@@ -76,7 +76,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       data: requirement,
-      message: '졸업요건이 생성되었습니다.',
+      message: '졸업요건이 생성됐어요.',
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -87,7 +87,7 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json(
-      { success: false, error: '졸업요건 생성에 실패했습니다.' },
+      { success: false, error: '졸업요건 생성에 실패했어요.' },
       { status: 500 }
     );
   }

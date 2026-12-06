@@ -288,8 +288,8 @@ export type CourseStatusChange =
   | { ok: true; state: CourseState }
   | { ok: false; reason: string };
 
-export const STATUS_CHANGE_PAST_ONLY = '지난 학기 과목만 이수 여부를 바꿀 수 있습니다.';
-export const STATUS_CHANGE_COMPLETED_OR_FAILED = '지난 학기 과목은 이수 또는 미이수로만 바꿀 수 있습니다.';
+export const STATUS_CHANGE_PAST_ONLY = '지난 학기 과목만 이수 여부를 바꿀 수 있어요.';
+export const STATUS_CHANGE_COMPLETED_OR_FAILED = '지난 학기 과목은 이수 또는 미이수로만 바꿀 수 있어요.';
 
 /**
  * 과목별 상태 변경.

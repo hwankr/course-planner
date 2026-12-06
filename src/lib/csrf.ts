@@ -35,13 +35,13 @@ export function validateCsrf(request: Request): Response | null {
       const originUrl = new URL(origin);
       if (originUrl.host !== host) {
         return NextResponse.json(
-          { success: false, error: '잘못된 요청입니다.' },
+          { success: false, error: '잘못된 요청이에요.' },
           { status: 403 }
         );
       }
     } catch {
       return NextResponse.json(
-        { success: false, error: '잘못된 요청입니다.' },
+        { success: false, error: '잘못된 요청이에요.' },
         { status: 403 }
       );
     }
@@ -50,13 +50,13 @@ export function validateCsrf(request: Request): Response | null {
       const refererUrl = new URL(referer);
       if (refererUrl.host !== host) {
         return NextResponse.json(
-          { success: false, error: '잘못된 요청입니다.' },
+          { success: false, error: '잘못된 요청이에요.' },
           { status: 403 }
         );
       }
     } catch {
       return NextResponse.json(
-        { success: false, error: '잘못된 요청입니다.' },
+        { success: false, error: '잘못된 요청이에요.' },
         { status: 403 }
       );
     }

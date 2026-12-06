@@ -23,7 +23,7 @@ export function isValidObjectId(id: string): boolean {
  */
 export function invalidIdResponse(label: string = 'ID'): NextResponse {
   return NextResponse.json(
-    { success: false, error: `유효하지 않은 ${label}입니다.` },
+    { success: false, error: `유효하지 않은 ${label}예요.` },
     { status: 400 }
   );
 }

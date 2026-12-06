@@ -26,7 +26,7 @@ export async function GET(request: Request) {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
       return NextResponse.json(
-        { success: false, error: '로그인이 필요합니다.' },
+        { success: false, error: '로그인이 필요해요.' },
         { status: 401 }
       );
     }
@@ -45,7 +45,7 @@ export async function GET(request: Request) {
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '업데이트 소식 목록을 불러오는데 실패했습니다.' },
+      { success: false, error: '업데이트 소식 목록을 불러오는데 실패했어요.' },
       { status: 500 }
     );
   }
@@ -56,13 +56,13 @@ export async function POST(request: Request) {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
       return NextResponse.json(
-        { success: false, error: '로그인이 필요합니다.' },
+        { success: false, error: '로그인이 필요해요.' },
         { status: 401 }
       );
     }
     if (!(await isActiveAdminSession(session))) {
       return NextResponse.json(
-        { success: false, error: '관리자 권한이 필요합니다.' },
+        { success: false, error: '관리자 권한이 필요해요.' },
         { status: 403 }
       );
     }
@@ -83,7 +83,7 @@ export async function POST(request: Request) {
 
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '업데이트 소식 생성에 실패했습니다.' },
+      { success: false, error: '업데이트 소식 생성에 실패했어요.' },
       { status: 500 }
     );
   }

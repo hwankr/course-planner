@@ -141,7 +141,7 @@ export function AddSemesterDialog({
           {/* Duplicate Warning */}
           {isDuplicate && (
             <Notice tone="negative" role="alert">
-              {year}학년 {term === 'spring' ? '1학기' : '2학기'}는 이미 추가되어 있습니다.
+              {year}학년 {term === 'spring' ? '1학기' : '2학기'}는 이미 추가되어 있어요.
             </Notice>
           )}
         </PlannerDialogBody>

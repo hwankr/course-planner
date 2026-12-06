@@ -31,7 +31,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     const session = await getServerSession(authOptions);
     if (!session) {
       return NextResponse.json(
-        { success: false, error: '로그인이 필요합니다.' },
+        { success: false, error: '로그인이 필요해요.' },
         { status: 401 }
       );
     }
@@ -43,13 +43,13 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     const existingPlan = await planService.findById(id);
     if (!existingPlan) {
       return NextResponse.json(
-        { success: false, error: '계획을 찾을 수 없습니다.' },
+        { success: false, error: '계획을 찾을 수 없어요.' },
         { status: 404 }
       );
     }
     if (existingPlan.user.toString() !== session.user.id) {
       return NextResponse.json(
-        { success: false, error: '접근 권한이 없습니다.' },
+        { success: false, error: '접근 권한이 없어요.' },
         { status: 403 }
       );
     }
@@ -64,7 +64,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
 
     if (!updatedPlan) {
       return NextResponse.json(
-        { success: false, error: '과목 상태 업데이트에 실패했습니다.' },
+        { success: false, error: '과목 상태 업데이트에 실패했어요.' },
         { status: 400 }
       );
     }
@@ -72,7 +72,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     return NextResponse.json({
       success: true,
       data: updatedPlan,
-      message: '과목 상태가 업데이트되었습니다.',
+      message: '과목 상태가 업데이트됐어요.',
     });
   } catch (error) {
     // 수강 중인 학기가 정해진 계획에서 규칙 밖의 상태 변경 (지난 학기 과목의 이수 ↔ 미이수만 받는다)
@@ -87,7 +87,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     }
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '과목 상태 업데이트에 실패했습니다.' },
+      { success: false, error: '과목 상태 업데이트에 실패했어요.' },
       { status: 500 }
     );
   }

@@ -89,10 +89,10 @@ export default function GlobalError({
             </span>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <h2 style={{ margin: 0, fontSize: 17, lineHeight: '24px', fontWeight: 700, letterSpacing: '-0.02em' }}>
-                심각한 오류가 발생했습니다
+                심각한 오류가 발생했어요
               </h2>
               <p style={{ margin: 0, fontSize: 14, lineHeight: '21px', color: C.ink2 }}>
-                예상치 못한 오류가 발생했습니다. 페이지를 새로고침해주세요.
+                예상치 못한 오류가 발생했어요. 페이지를 새로고침해주세요.
               </p>
             </div>
             <button

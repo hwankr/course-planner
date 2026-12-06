@@ -53,7 +53,7 @@ function useLatestPatchVersion(enabled: boolean) {
     queryKey: ['patch-notes'],
     queryFn: async () => {
       const res = await fetch('/api/patch-notes');
-      if (!res.ok) throw Object.assign(new Error('업데이트 소식을 불러올 수 없습니다.'), { status: res.status });
+      if (!res.ok) throw Object.assign(new Error('업데이트 소식을 불러올 수 없어요.'), { status: res.status });
       return res.json();
     },
     enabled,

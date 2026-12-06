@@ -25,15 +25,15 @@ export async function GET() {
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '학과 목록을 불러오는데 실패했습니다.' },
+      { success: false, error: '학과 목록을 불러오는데 실패했어요.' },
       { status: 500 }
     );
   }
 }
 
 const createDepartmentSchema = z.object({
-  code: z.string().min(1, '학과 코드는 필수입니다.'),
-  name: z.string().min(1, '학과명은 필수입니다.'),
+  code: z.string().min(1, '학과 코드는 필수예요.'),
+  name: z.string().min(1, '학과명은 필수예요.'),
   college: z.string().optional(),
 });
 
@@ -42,7 +42,7 @@ export async function POST(request: Request) {
     const session = await getServerSession(authOptions);
     if (!session || !(await isActiveAdminSession(session))) {
       return NextResponse.json(
-        { success: false, error: '관리자 권한이 필요합니다.' },
+        { success: false, error: '관리자 권한이 필요해요.' },
         { status: 403 }
       );
     }
@@ -55,7 +55,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       data: department,
-      message: '학과가 생성되었습니다.',
+      message: '학과가 생성됐어요.',
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -67,7 +67,7 @@ export async function POST(request: Request) {
 
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '학과 생성에 실패했습니다.' },
+      { success: false, error: '학과 생성에 실패했어요.' },
       { status: 500 }
     );
   }

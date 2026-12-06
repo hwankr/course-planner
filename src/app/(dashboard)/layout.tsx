@@ -257,7 +257,7 @@ function NotificationMenu({ variant, unreadCount, notifications, onMarkAllRead, 
           </div>
           <div className="max-h-80 min-h-0 overflow-y-auto overscroll-contain">
             {notifications.length === 0 ? (
-              <p className="m-0 px-4 py-8 text-center text-[13px] leading-[18px] text-ink-2">알림이 없습니다.</p>
+              <p className="m-0 px-4 py-8 text-center text-[13px] leading-[18px] text-ink-2">알림이 없어요.</p>
             ) : (
               notifications.map((item) => (
                 <Link

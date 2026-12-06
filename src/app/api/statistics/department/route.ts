@@ -41,7 +41,7 @@ export async function GET(request: Request) {
       return NextResponse.json({
         success: true,
         data: null,
-        message: '아직 충분한 데이터가 없습니다.',
+        message: '아직 충분한 데이터가 없어요.',
       });
     }
 
@@ -49,7 +49,7 @@ export async function GET(request: Request) {
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(
-      { success: false, error: '통계를 불러오는데 실패했습니다.' },
+      { success: false, error: '통계를 불러오는데 실패했어요.' },
       { status: 500 }
     );
   }
