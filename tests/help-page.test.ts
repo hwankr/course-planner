@@ -17,7 +17,7 @@ const html = renderToStaticMarkup(createElement(HelpPage));
 
 type FigureName = keyof typeof helpFigures;
 
-/** 그림마다 있어야 하는 강조 번호 — 본문 단계와 짝이다. 데스크톱 · 모바일 그림은 같은 번호를 쓴다 */
+/** 그림마다 있어야 하는 강조 번호 — 그림 바로 뒤 단계와 짝이다. 데스크톱 · 모바일 그림은 같은 번호를 쓴다 */
 const expectedMarks: Record<FigureName, number[]> = {
   'onboarding-step1': [1, 2, 3, 4],
   'onboarding-step1-mobile': [1, 2, 3, 4],
@@ -29,6 +29,14 @@ const expectedMarks: Record<FigureName, number[]> = {
   'requirements-summary-mobile': [1],
   'statistics-popular': [],
   'statistics-popular-mobile': [],
+};
+
+/** 강조가 있는 그림 바로 뒤 단계가 굵게 인용하는 화면 이름 (차례대로) — 단계가 다른 그림 밑으로 가면 달라진다 */
+const pairedStepNames: Partial<Record<FigureName, string[]>> = {
+  'onboarding-step1': ['학과', '입학연도', '수강 중인 학기', '복수전공 / 부전공', '다음'],
+  'plan-add': ['과목 리스트', '과목 추가'],
+  'plan-status': ['수강 중인 학기', '수강 중인 학기를 골라 주세요', '이대로 시작', '미이수'],
+  'requirements-summary': ['요건 수정'],
 };
 
 const BADGES = ['tl', 'tr', 'bl', 'br', 'l', 'r', 't', 'b'];
@@ -87,26 +95,50 @@ test('목차 항목과 섹션 id · 제목이 하나도 빠짐없이 같은 순�
   }
 });
 
-test('강조가 있는 그림 바로 앞의 단계 목록에 그 그림의 강조 번호가 모두 있다', () => {
-  // 문서 순서대로 단계 목록(시작 번호 · 개수)과 그림을 읽는다
-  const tokens = [...html.matchAll(/<ol start="(\d+)"[^>]*>(.*?)<\/ol>|<figure[^>]*>(.*?)<\/figure>/g)];
-  let lastSteps: number[] = [];
+/** 단계 목록의 행(li)마다 번호 칸이 맨 앞에 정확히 하나 — 번호 없는 행도 행으로 센다 */
+function rowNumbers(list: string) {
+  const rows = [...list.matchAll(/<li\b[^>]*>(.*?)<\/li>/g)].map((m) => m[1]);
+  assert.equal(rows.length, (list.match(/<li\b/g) ?? []).length, '단계 목록의 행을 모두 읽지 못했다');
+  return rows.map((row, index) => {
+    const badges = [...row.matchAll(/<span aria-hidden="true"[^>]*>(\d+)<\/span>/g)];
+    assert.equal(badges.length, 1, `단계 목록 ${index + 1}번째 행의 번호 칸이 ${badges.length}개다`);
+    assert.ok(row.startsWith(badges[0][0]), `단계 목록 ${index + 1}번째 행이 번호 칸으로 시작하지 않는다`);
+    return Number(badges[0][1]);
+  });
+}
+
+/** 단계 목록이 화면에 그리는 번호 (행마다 번호 칸 글자) — start 속성과도 맞아야 한다 */
+function stepNumbers(start: string, list: string) {
+  const numbers = rowNumbers(list);
+  assert.deepEqual(numbers, numbers.map((_, index) => Number(start) + index), `단계 번호가 start=${start} 에서 이어지지 않는다`);
+  return numbers;
+}
+
+test('강조가 있는 그림마다 바로 뒤(사이에 다른 요소 없이)에 그 강조 번호를 설명하는 단계 목록이 붙고, 그림 앞에는 단계 목록이 없다', () => {
+  // 그림이 먼저, 번호 설명이 그 아래 — 렌더한 HTML 은 형제 사이에 공백이 없어 '</figure><ol' 이 바로 뒤 형제다
+  const figures = [...html.matchAll(/<figure[^>]*>(.*?)<\/figure>(?:<ol start="(\d+)"[^>]*>(.*?)<\/ol>)?/g)];
   const checked: string[] = [];
-  for (const token of tokens) {
-    if (token[1]) {
-      const start = Number(token[1]);
-      const count = (token[2].match(/<li/g) ?? []).length;
-      lastSteps = Array.from({ length: count }, (_, index) => start + index);
-      continue;
-    }
+  const pairedLists = new Set<number>();
+  for (const figure of figures) {
     const names = (Object.keys(expectedMarks) as FigureName[]).filter((name) =>
-      token[3].includes(`%2Fhelp%2F${name}.png`)
+      figure[1].includes(`%2Fhelp%2F${name}.png`)
     );
     for (const name of names) {
-      for (const n of expectedMarks[name]) {
-        assert.ok(lastSteps.includes(n), `${name} 강조 ${n} 에 맞는 단계가 바로 앞에 없다 (${lastSteps})`);
-      }
-      if (expectedMarks[name].length > 0) checked.push(name);
+      if (expectedMarks[name].length === 0) continue;
+      assert.ok(
+        !html.slice(0, figure.index).endsWith('</ol>'),
+        `${name} 바로 앞에 단계 목록이 있다 — 그림이 먼저, 단계는 그림 아래`
+      );
+      assert.ok(figure[2], `${name} 바로 뒤에 단계 목록이 없다`);
+      // 단계 하나가 그림의 한 곳을 가리킨다 — 바로 뒤 목록의 번호 = 그림의 강조 번호
+      assert.deepEqual(stepNumbers(figure[2], figure[3]), expectedMarks[name], `${name} 바로 뒤 단계 번호`);
+      assert.deepEqual(
+        [...figure[3].matchAll(/<b class="font-semibold text-ink">([^<]+)<\/b>/g)].map((m) => m[1]),
+        pairedStepNames[name.replace(/-mobile$/, '') as FigureName],
+        `${name} 바로 뒤 단계가 이 그림의 단계가 아니다`
+      );
+      pairedLists.add(figure.index + figure[0].indexOf('<ol start='));
+      checked.push(name);
     }
   }
   assert.deepEqual(
@@ -114,6 +146,17 @@ test('강조가 있는 그림 바로 앞의 단계 목록에 그 그림의 강�
     (Object.keys(expectedMarks) as FigureName[]).filter((name) => expectedMarks[name].length > 0).sort(),
     '강조가 있는 그림을 모두 확인해야 한다'
   );
+  assert.deepEqual(checked.filter((name) => !name.endsWith('-mobile')).sort(), Object.keys(pairedStepNames).sort());
+  // 그림과 짝이 아닌 단계 목록(초기 설정 5–7)은 바로 앞 단계 목록의 번호를 이어 간다
+  let previous: number[] = [];
+  for (const list of html.matchAll(/<ol start="(\d+)"[^>]*>(.*?)<\/ol>/g)) {
+    const numbers = stepNumbers(list[1], list[2]);
+    if (!pairedLists.has(list.index)) {
+      assert.ok(html.slice(0, list.index).endsWith('</ol>'), `단계 ${numbers} 는 그림 짝도, 앞 목록의 이어짐도 아니다`);
+      assert.equal(numbers[0], previous[previous.length - 1] + 1, `단계 ${numbers} 가 앞 목록(${previous})에서 이어지지 않는다`);
+    }
+    previous = numbers;
+  }
 });
 
 /**

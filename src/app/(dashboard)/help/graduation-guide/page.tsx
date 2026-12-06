@@ -4,7 +4,8 @@ import { ArrowLink, BackLink, HelpSection, HelpSteps, HelpText, HelpUi } from '.
 import { guideCreditMapping, type CreditMappingGroup } from '../_components/guideCreditMapping';
 import { guideFigures } from '../_components/guideFigures';
 
-// 졸업요건 조회 가이드: 단계 하나 = 포털 화면 하나 = 사진 하나. 사진의 번호 강조와 단계 번호가 짝이다.
+// 졸업요건 조회 가이드: 단계 하나 = 포털 화면 하나 = 사진 하나. 사진의 번호 강조와 단계 번호가 짝이다 —
+// 사진이 먼저, 그 번호를 설명하는 단계가 바로 아래(사진에 붙는다).
 // 마지막 단계는 포털 표의 값을 앱의 어느 칸에 넣는지 보여 주는 표다.
 
 const HOMEPAGE_URL = 'https://www.yu.ac.kr/main/index.do';
@@ -127,14 +128,6 @@ export default function GraduationGuidePage() {
           <ExternalLink aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={2.25} />
           <span className="sr-only">(새 탭)</span>
         </a>
-        <HelpSteps
-          className="mt-2"
-          steps={[
-            <>
-              홈페이지 위쪽에서 <PortalUi>로그인</PortalUi>한 뒤 <PortalUi>포털</PortalUi>을 눌러요.
-            </>,
-          ]}
-        />
         <HelpFigure
           figure={guideFigures['yu-homepage-portal']}
           density={1}
@@ -142,17 +135,18 @@ export default function GraduationGuidePage() {
           zoomMax={2}
           alt="영남대학교 홈페이지 위쪽 띠의 포털 · 로그인 링크"
           caption="영남대학교 홈페이지 위쪽"
+          className="mt-2"
+        />
+        <HelpSteps
+          steps={[
+            <>
+              홈페이지 위쪽에서 <PortalUi>로그인</PortalUi>한 뒤 <PortalUi>포털</PortalUi>을 눌러요.
+            </>,
+          ]}
         />
       </HelpSection>
 
       <HelpSection id="portal-system" title={<StepTitle badge="STEP 2">종합정보시스템 열기</StepTitle>}>
-        <HelpSteps
-          steps={[
-            <>
-              위쪽 메뉴에서 <PortalUi>종합정보시스템</PortalUi>을 눌러요.
-            </>,
-          ]}
-        />
         <HelpFigure
           figure={guideFigures['yu-portal-system']}
           density={1}
@@ -161,9 +155,24 @@ export default function GraduationGuidePage() {
           alt="포털시스템 위쪽 메뉴 띠의 종합정보시스템 · 강의포털 · 웹메일 · 장학 · 취업 · Y형인재"
           caption="포털시스템 위쪽 메뉴"
         />
+        <HelpSteps
+          steps={[
+            <>
+              위쪽 메뉴에서 <PortalUi>종합정보시스템</PortalUi>을 눌러요.
+            </>,
+          ]}
+        />
       </HelpSection>
 
       <HelpSection id="audit-menu" title={<StepTitle badge="STEP 3">졸업모의사정 열기</StepTitle>}>
+        <HelpFigure
+          figure={guideFigures['yu-audit-menu']}
+          density={1}
+          halo
+          zoomMax={2}
+          alt="종합정보시스템 왼쪽 메뉴의 학적관리와 그 아래 목록의 졸업모의사정"
+          caption="종합정보시스템 왼쪽 메뉴"
+        />
         <HelpSteps
           steps={[
             <>
@@ -174,17 +183,17 @@ export default function GraduationGuidePage() {
             </>,
           ]}
         />
-        <HelpFigure
-          figure={guideFigures['yu-audit-menu']}
-          density={1}
-          halo
-          zoomMax={2}
-          alt="종합정보시스템 왼쪽 메뉴의 학적관리와 그 아래 목록의 졸업모의사정"
-          caption="종합정보시스템 왼쪽 메뉴"
-        />
       </HelpSection>
 
       <HelpSection id="audit-check" title={<StepTitle badge="STEP 4">값을 앱에 옮기기</StepTitle>}>
+        <HelpFigure
+          figure={guideFigures['yu-audit-tables']}
+          density={1}
+          halo
+          zoomMax={2}
+          alt="졸업모의사정 화면의 주전공 표와 이수구분별 졸업가능학점 및 취득학점 표"
+          caption="졸업모의사정 화면 · 취득학점 값은 가렸어요"
+        />
         <HelpSteps
           steps={[
             <>
@@ -194,14 +203,6 @@ export default function GraduationGuidePage() {
               <PortalUi>이수구분별 졸업가능학점 및 취득학점</PortalUi> 표에서 <PortalUi>전공핵심</PortalUi> 줄을 봐요.
             </>,
           ]}
-        />
-        <HelpFigure
-          figure={guideFigures['yu-audit-tables']}
-          density={1}
-          halo
-          zoomMax={2}
-          alt="졸업모의사정 화면의 주전공 표와 이수구분별 졸업가능학점 및 취득학점 표"
-          caption="졸업모의사정 화면 · 취득학점 값은 가렸어요"
         />
         <HelpText className="mt-5">
           <HelpUi>초기 설정</HelpUi>의 <HelpUi>졸업 요건 설정</HelpUi>이나 <HelpUi>수강 계획</HelpUi>의{' '}

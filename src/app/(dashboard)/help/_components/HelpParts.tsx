@@ -49,11 +49,12 @@ export function HelpText({ children, className }: { children: React.ReactNode; c
 
 /**
  * 번호 단계: 28px 번호 칸(1.5px Ink, 둥글기 8, 14/700) + 본문 15/24, 행 위아래 14 · 위 1px Line.
- * 한 단계 = 한 동작. 그림의 강조 번호와 같은 번호를 쓴다. start: 그림을 사이에 두고 이어지는 목록의 첫 번호.
+ * 한 단계 = 한 동작. 그림의 강조 번호와 같은 번호를 쓴다. start: 앞 목록에서 이어지는 목록의 첫 번호.
+ * 그림 바로 뒤에 오면 그 그림의 번호 설명이다 — 위 12 로 그림에 붙인다(앞뒤 다른 요소와는 20 안팎 떨어져 짝이 묶여 보인다).
  */
 export function HelpSteps({ steps, start = 1, className }: { steps: React.ReactNode[]; start?: number; className?: string }) {
   return (
-    <ol start={start} className={cn('m-0 mt-4 flex list-none flex-col p-0', className)}>
+    <ol start={start} className={cn('m-0 mt-4 flex list-none flex-col p-0 [figure+&]:mt-3', className)}>
       {steps.map((step, index) => (
         <li key={index} className="flex items-start gap-3.5 border-t border-line py-3.5">
           <span

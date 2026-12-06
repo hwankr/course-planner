@@ -17,7 +17,7 @@ import {
 } from './_components/HelpParts';
 
 // 도움말: 머리(제목 · 설명) → [목차 | 본문 한 열(최대 880)]. 1024 미만은 목차가 본문 위 '목차' 토글.
-// 단계 하나 = 동작 하나, 그림의 강조 번호와 같은 번호. 그림은 설명하는 단계 바로 아래.
+// 단계 하나 = 동작 하나, 그림의 강조 번호와 같은 번호. 그림이 먼저, 그 번호를 설명하는 단계가 바로 아래(그림에 붙는다).
 // 그림 크기 · 강조 자리는 캡처 스크립트가 만든 helpFigures 에서 읽는다.
 
 const memberComparison = [
@@ -113,6 +113,12 @@ export default function HelpPage() {
             <HelpText>
               처음 들어오면 <HelpUi>초기 설정</HelpUi> 화면이 열려요.
             </HelpText>
+            <HelpFigure
+              figure={helpFigures['onboarding-step1']}
+              mobile={helpFigures['onboarding-step1-mobile']}
+              alt="초기 설정 1단계: 학과, 입학연도, 수강 중인 학기, 복수전공 / 부전공 입력 칸과 다음 버튼"
+              caption="초기 설정 1단계"
+            />
             <HelpSteps
               steps={[
                 <>
@@ -129,12 +135,6 @@ export default function HelpPage() {
                   <HelpUi>다음</HelpUi>을 눌러요.
                 </>,
               ]}
-            />
-            <HelpFigure
-              figure={helpFigures['onboarding-step1']}
-              mobile={helpFigures['onboarding-step1-mobile']}
-              alt="초기 설정 1단계: 학과, 입학연도, 수강 중인 학기, 복수전공 / 부전공 입력 칸과 다음 버튼"
-              caption="초기 설정 1단계"
             />
             <HelpSteps
               start={5}
@@ -166,6 +166,12 @@ export default function HelpPage() {
             </HelpText>
 
             <HelpSubheading>과목 담기</HelpSubheading>
+            <HelpFigure
+              figure={helpFigures['plan-add']}
+              mobile={helpFigures['plan-add-mobile']}
+              alt="수강 계획 화면: 2학년 2학기를 고른 상태와 과목을 담는 버튼"
+              caption="2학년 2학기에 과목 담기"
+            />
             <HelpSteps
               steps={[
                 <>과목을 넣을 학기 이름을 눌러요. 모바일은 학년과 학기를 골라요.</>,
@@ -174,12 +180,6 @@ export default function HelpPage() {
                   목록을 열어요.
                 </>,
               ]}
-            />
-            <HelpFigure
-              figure={helpFigures['plan-add']}
-              mobile={helpFigures['plan-add-mobile']}
-              alt="수강 계획 화면: 2학년 2학기를 고른 상태와 과목을 담는 버튼"
-              caption="2학년 2학기에 과목 담기"
             />
             <HelpDefinitionList
               rows={[
@@ -250,6 +250,12 @@ export default function HelpPage() {
             <div className="mt-3">
               <HelpLegend />
             </div>
+            <HelpFigure
+              figure={helpFigures['plan-status']}
+              mobile={helpFigures['plan-status-mobile']}
+              alt="수강 중인 학기 드롭다운과 지난 학기 과목의 상태 메뉴(이수 · 미이수)"
+              caption="수강 중인 학기와 미이수"
+            />
             <HelpSteps
               steps={[
                 <>
@@ -262,12 +268,6 @@ export default function HelpPage() {
                 </>,
               ]}
             />
-            <HelpFigure
-              figure={helpFigures['plan-status']}
-              mobile={helpFigures['plan-status-mobile']}
-              alt="수강 중인 학기 드롭다운과 지난 학기 과목의 상태 메뉴(이수 · 미이수)"
-              caption="수강 중인 학기와 미이수"
-            />
           </HelpSection>
 
           <HelpSection id="h-req" title={helpSectionLabel('h-req')}>
@@ -275,18 +275,18 @@ export default function HelpPage() {
               <HelpUi>수강 계획</HelpUi> 화면 위 요약에서 졸업까지 남은 학점을 봐요. 남은 학점은 이수한 학점만 세고,
               담은 과목까지 더한 비율은 <HelpUi>계획 반영 시</HelpUi>에 보여요.
             </HelpText>
+            <HelpFigure
+              figure={helpFigures['requirements-summary']}
+              mobile={helpFigures['requirements-summary-mobile']}
+              alt="졸업 요건 요약: 졸업까지 남은 학점, 전공 · 교양 · 자유선택 진행 막대와 요건 수정 버튼"
+              caption="졸업 요건 요약"
+            />
             <HelpSteps
               steps={[
                 <>
                   <HelpUi>요건 수정</HelpUi>을 눌러 졸업 기준과 기이수 학점을 고쳐요. 모바일은 연필 모양 버튼이에요.
                 </>,
               ]}
-            />
-            <HelpFigure
-              figure={helpFigures['requirements-summary']}
-              mobile={helpFigures['requirements-summary-mobile']}
-              alt="졸업 요건 요약: 졸업까지 남은 학점, 전공 · 교양 · 자유선택 진행 막대와 요건 수정 버튼"
-              caption="졸업 요건 요약"
             />
             <HelpDefinitionList
               rows={[

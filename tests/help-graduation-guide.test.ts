@@ -19,7 +19,7 @@ const html = renderToStaticMarkup(createElement(GraduationGuidePage));
 
 type FigureName = keyof typeof guideFigures;
 
-/** 사진마다 있어야 하는 강조 번호 — 바로 앞 단계 목록과 짝이다 */
+/** 사진마다 있어야 하는 강조 번호 — 사진 바로 뒤 단계 목록과 짝이다 */
 const expectedMarks: Record<FigureName, number[]> = {
   'yu-homepage-portal': [1],
   'yu-portal-system': [1],
@@ -89,29 +89,48 @@ test('포털 사진(yu-*.png)은 모두 사진 목록에 있고, 목록의 사�
   }
 });
 
-test('사진마다 강조 번호가 정해 둔 번호와 같고, 바로 앞 단계 목록에 그 번호가 모두 있다', () => {
+/** 단계 목록의 행(li)마다 번호 칸이 맨 앞에 정확히 하나 — 번호 없는 행도 행으로 센다 */
+function rowNumbers(list: string) {
+  const rows = [...list.matchAll(/<li\b[^>]*>(.*?)<\/li>/g)].map((m) => m[1]);
+  assert.equal(rows.length, (list.match(/<li\b/g) ?? []).length, '단계 목록의 행을 모두 읽지 못했다');
+  return rows.map((row, index) => {
+    const badges = [...row.matchAll(/<span aria-hidden="true"[^>]*>(\d+)<\/span>/g)];
+    assert.equal(badges.length, 1, `단계 목록 ${index + 1}번째 행의 번호 칸이 ${badges.length}개다`);
+    assert.ok(row.startsWith(badges[0][0]), `단계 목록 ${index + 1}번째 행이 번호 칸으로 시작하지 않는다`);
+    return Number(badges[0][1]);
+  });
+}
+
+test('사진마다 강조 번호가 정해 둔 번호와 같고, 사진 바로 뒤(사이에 다른 요소 없이)의 단계 목록이 그 번호를 설명한다', () => {
   assert.deepEqual(Object.keys(guideFigures).sort(), Object.keys(expectedMarks).sort(), '사진 목록');
   for (const name of Object.keys(expectedMarks) as FigureName[]) {
     assert.deepEqual(guideFigures[name].marks.map((mark) => mark.n), expectedMarks[name], `${name} 강조 번호`);
   }
-  const tokens = [...html.matchAll(/<ol start="(\d+)"[^>]*>(.*?)<\/ol>|<figure[^>]*>(.*?)<\/figure>/g)];
-  let lastSteps: number[] = [];
+  // 사진이 먼저, 번호 설명이 그 아래 — 렌더한 HTML 은 형제 사이에 공백이 없어 '</figure><ol' 이 바로 뒤 형제다
+  const figures = [...html.matchAll(/<figure[^>]*>(.*?)<\/figure>(?:<ol start="(\d+)"[^>]*>(.*?)<\/ol>)?/g)];
   const checked: string[] = [];
-  for (const token of tokens) {
-    if (token[1]) {
-      const start = Number(token[1]);
-      const count = (token[2].match(/<li/g) ?? []).length;
-      lastSteps = Array.from({ length: count }, (_, index) => start + index);
-      continue;
-    }
-    const name = (Object.keys(expectedMarks) as FigureName[]).find((n) => token[3].includes(`%2Fhelp%2F${n}.png`));
+  for (const figure of figures) {
+    const name = (Object.keys(expectedMarks) as FigureName[]).find((n) => figure[1].includes(`%2Fhelp%2F${n}.png`));
     assert.ok(name, '가이드의 그림은 모두 사진 목록에 있어야 한다');
-    // 단계 수와 강조 수가 같다 — 단계 하나가 사진의 한 곳을 가리킨다
-    assert.deepEqual(lastSteps, expectedMarks[name], `${name} 바로 앞 단계 (${lastSteps})`);
+    assert.ok(!html.slice(0, figure.index).endsWith('</ol>'), `${name} 바로 앞에 단계 목록이 있다 — 사진이 먼저, 단계는 사진 아래`);
+    assert.ok(figure[2], `${name} 바로 뒤에 단계 목록이 없다`);
+    // 단계 수와 강조 수가 같다 — 단계 하나가 사진의 한 곳을 가리킨다 (화면에 그린 번호 칸 글자로, 번호 없는 행도 행으로 센다)
+    const numbers = rowNumbers(figure[3]);
+    assert.equal(Number(figure[2]), numbers[0], `${name} 단계 목록의 start`);
+    assert.deepEqual(numbers, expectedMarks[name], `${name} 바로 뒤 단계 (${numbers})`);
+    // 단계가 말하는 포털 이름은 모두 이 사진에 보이는 이름이다 — 단계가 다른 사진 밑으로 가면 실패한다
+    const said = [...figure[3].matchAll(/<b data-portal-name=""[^>]*>([^<]+)<\/b>/g)].map((m) => m[1]);
+    assert.ok(said.length > 0, `${name} 단계가 포털 이름을 말하지 않는다`);
+    assert.deepEqual(
+      said.filter((portal) => !portalNames[portal]?.startsWith(`${name} `)),
+      [],
+      `${name} 바로 뒤 단계가 이 사진에 없는 이름을 말한다`
+    );
     checked.push(name);
-    lastSteps = [];
   }
   assert.deepEqual(checked, Object.keys(expectedMarks), '사진 순서');
+  // 단계 목록은 모두 사진 짝이다 (사진 없이 떨어진 단계 목록이 없다)
+  assert.equal([...html.matchAll(/<ol start="\d+"/g)].length, figures.length, '단계 목록 수 = 사진 수');
 });
 
 test('찾아가는 길의 차례가 단계에서 누르는 차례와 같다', () => {
