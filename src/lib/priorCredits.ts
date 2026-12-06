@@ -11,6 +11,8 @@
  * 순수 함수만 포함. API 분리 시 백엔드와 프론트 양쪽에서 공유(복사)한다.
  */
 
+import { CREDIT_FIELDS, creditFieldMessageName, creditFieldMessages } from './creditFieldNames';
+
 export interface PriorCreditFields {
   majorType?: string;
   earnedTotalCredits?: number;
@@ -65,11 +67,15 @@ export function effectivePriorTotal(input: PriorCreditFields): number {
   return Math.max(input.earnedTotalCredits || 0, priorTrackSum(input));
 }
 
-/** 트랙 합계 표시용 라벨 (검증 메시지에 사용) */
+/** 트랙 합계에 들어가는 기이수 칸 이름 (검증 메시지의 '기이수 합계' 괄호 안 내역) */
 function trackSumLabel(majorType?: string): string {
-  if (majorType === 'double') return '전공+복수전공+교양';
-  if (majorType === 'minor') return '전공+부전공+교양';
-  return '전공+교양';
+  const labels = [
+    CREDIT_FIELDS.earnedPrimaryMajorCredits.label,
+    ...(majorType === 'double' ? [CREDIT_FIELDS.earnedSecondaryMajorCredits.label] : []),
+    ...(majorType === 'minor' ? [CREDIT_FIELDS.earnedMinorCredits.label] : []),
+    CREDIT_FIELDS.earnedGeneralCredits.label,
+  ];
+  return labels.join(' + ');
 }
 
 /**
@@ -82,24 +88,24 @@ export function validatePriorCredits(
   const errors: Partial<Record<PriorCreditErrorField, string>> = {};
 
   if ((input.earnedPrimaryMajorRequiredCredits || 0) > (input.earnedPrimaryMajorCredits || 0)) {
-    errors.earnedPrimaryMajorRequiredCredits = '기이수 전공핵심은 기이수 전공 학점 이하여야 합니다';
+    errors.earnedPrimaryMajorRequiredCredits = creditFieldMessages.notAbove('earnedPrimaryMajorRequiredCredits', 'earnedPrimaryMajorCredits');
   }
   if (
     input.majorType === 'double' &&
     (input.earnedSecondaryMajorRequiredCredits || 0) > (input.earnedSecondaryMajorCredits || 0)
   ) {
-    errors.earnedSecondaryMajorRequiredCredits = '기이수 복수전공핵심은 기이수 복수전공 학점 이하여야 합니다';
+    errors.earnedSecondaryMajorRequiredCredits = creditFieldMessages.notAbove('earnedSecondaryMajorRequiredCredits', 'earnedSecondaryMajorCredits');
   }
   if (
     input.majorType === 'minor' &&
     (input.earnedMinorRequiredCredits || 0) > (input.earnedMinorCredits || 0)
   ) {
-    errors.earnedMinorRequiredCredits = '기이수 부전공핵심은 기이수 부전공 학점 이하여야 합니다';
+    errors.earnedMinorRequiredCredits = creditFieldMessages.notAbove('earnedMinorRequiredCredits', 'earnedMinorCredits');
   }
 
   const trackSum = priorTrackSum(input);
   if ((input.earnedTotalCredits || 0) < trackSum) {
-    errors.earnedTotalCredits = `기이수 졸업학점은 ${trackSumLabel(input.majorType)} 합계(${trackSum}학점) 이상이어야 합니다`;
+    errors.earnedTotalCredits = `${creditFieldMessageName('earnedTotalCredits')}은 기이수 합계 ${trackSum}학점(${trackSumLabel(input.majorType)}) 이상이어야 해요`;
   }
 
   return errors;

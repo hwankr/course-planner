@@ -434,7 +434,7 @@ export default function PlannerPage() {
         categoryLabel: trackLabel ?? catLabel,
         categoryPct: delta.categoryKey !== 'total' ? { before: delta.before.percentage, after: delta.after.percentage } : undefined,
         categoryCredits: delta.categoryKey !== 'total' ? { after: delta.after.credits, required: trackRequired ?? 0 } : undefined,
-        secondRowLabel: isMajorTrack ? `${trackLabel ?? '전공'} 핵심` : '전체',
+        secondRowLabel: isMajorTrack ? `${trackLabel ?? '전공'}핵심` : '전체',
         secondRowPct: { before: delta.secondRowBefore.percentage, after: delta.secondRowAfter.percentage },
         secondRowCredits: { after: delta.secondRowAfter.credits, required: isMajorTrack ? coreRequired ?? 0 : requirement!.totalCredits },
       } : undefined,

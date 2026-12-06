@@ -11,6 +11,8 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth/options';
 import { graduationRequirementService } from '@/services';
 import { validatePriorCredits } from '@/lib/priorCredits';
+import { creditFieldMessages, creditSumOverTotalMessage } from '@/lib/creditFieldNames';
+import type { MajorType } from '@/types';
 import { z } from 'zod';
 import * as Sentry from '@sentry/nextjs';
 
@@ -42,27 +44,27 @@ export async function GET() {
 const upsertSchema = z.object({
   majorType: z.enum(['single', 'double', 'minor']),
 
-  totalCredits: z.number().min(1),
-  generalCredits: z.number().min(0),
+  totalCredits: z.number({ error: creditFieldMessages.notNumber('totalCredits') }).min(1, creditFieldMessages.belowMin('totalCredits', 1)),
+  generalCredits: z.number({ error: creditFieldMessages.notNumber('generalCredits') }).min(0, creditFieldMessages.belowMin('generalCredits', 0)),
 
-  primaryMajorCredits: z.number().min(0),
-  primaryMajorRequiredMin: z.number().min(0),
+  primaryMajorCredits: z.number({ error: creditFieldMessages.notNumber('primaryMajorCredits') }).min(0, creditFieldMessages.belowMin('primaryMajorCredits', 0)),
+  primaryMajorRequiredMin: z.number({ error: creditFieldMessages.notNumber('primaryMajorRequiredMin') }).min(0, creditFieldMessages.belowMin('primaryMajorRequiredMin', 0)),
 
-  secondaryMajorCredits: z.number().min(0).optional(),
-  secondaryMajorRequiredMin: z.number().min(0).optional(),
+  secondaryMajorCredits: z.number({ error: creditFieldMessages.notNumber('secondaryMajorCredits') }).min(0, creditFieldMessages.belowMin('secondaryMajorCredits', 0)).optional(),
+  secondaryMajorRequiredMin: z.number({ error: creditFieldMessages.notNumber('secondaryMajorRequiredMin') }).min(0, creditFieldMessages.belowMin('secondaryMajorRequiredMin', 0)).optional(),
 
-  minorCredits: z.number().min(0).optional(),
-  minorRequiredMin: z.number().min(0).optional(),
-  minorPrimaryMajorMin: z.number().min(0).optional(),
+  minorCredits: z.number({ error: creditFieldMessages.notNumber('minorCredits') }).min(0, creditFieldMessages.belowMin('minorCredits', 0)).optional(),
+  minorRequiredMin: z.number({ error: creditFieldMessages.notNumber('minorRequiredMin') }).min(0, creditFieldMessages.belowMin('minorRequiredMin', 0)).optional(),
+  minorPrimaryMajorMin: z.number({ error: creditFieldMessages.notNumber('minorPrimaryMajorMin') }).min(0, creditFieldMessages.belowMin('minorPrimaryMajorMin', 0)).optional(),
 
-  earnedTotalCredits: z.number().min(0),
-  earnedGeneralCredits: z.number().min(0),
-  earnedPrimaryMajorCredits: z.number().min(0),
-  earnedPrimaryMajorRequiredCredits: z.number().min(0),
-  earnedSecondaryMajorCredits: z.number().min(0).optional(),
-  earnedSecondaryMajorRequiredCredits: z.number().min(0).optional(),
-  earnedMinorCredits: z.number().min(0).optional(),
-  earnedMinorRequiredCredits: z.number().min(0).optional(),
+  earnedTotalCredits: z.number({ error: creditFieldMessages.notNumber('earnedTotalCredits') }).min(0, creditFieldMessages.belowMin('earnedTotalCredits', 0)),
+  earnedGeneralCredits: z.number({ error: creditFieldMessages.notNumber('earnedGeneralCredits') }).min(0, creditFieldMessages.belowMin('earnedGeneralCredits', 0)),
+  earnedPrimaryMajorCredits: z.number({ error: creditFieldMessages.notNumber('earnedPrimaryMajorCredits') }).min(0, creditFieldMessages.belowMin('earnedPrimaryMajorCredits', 0)),
+  earnedPrimaryMajorRequiredCredits: z.number({ error: creditFieldMessages.notNumber('earnedPrimaryMajorRequiredCredits') }).min(0, creditFieldMessages.belowMin('earnedPrimaryMajorRequiredCredits', 0)),
+  earnedSecondaryMajorCredits: z.number({ error: creditFieldMessages.notNumber('earnedSecondaryMajorCredits') }).min(0, creditFieldMessages.belowMin('earnedSecondaryMajorCredits', 0)).optional(),
+  earnedSecondaryMajorRequiredCredits: z.number({ error: creditFieldMessages.notNumber('earnedSecondaryMajorRequiredCredits') }).min(0, creditFieldMessages.belowMin('earnedSecondaryMajorRequiredCredits', 0)).optional(),
+  earnedMinorCredits: z.number({ error: creditFieldMessages.notNumber('earnedMinorCredits') }).min(0, creditFieldMessages.belowMin('earnedMinorCredits', 0)).optional(),
+  earnedMinorRequiredCredits: z.number({ error: creditFieldMessages.notNumber('earnedMinorRequiredCredits') }).min(0, creditFieldMessages.belowMin('earnedMinorRequiredCredits', 0)).optional(),
 
   // 학기 year는 학년(1~5) 표기가 기본이지만 과거 데이터의 달력 연도도 허용
   priorCutoffYear: z.number().int().min(1).max(2100).nullable().optional(),
@@ -79,18 +81,18 @@ const upsertSchema = z.object({
     return data.secondaryMajorCredits !== undefined && data.secondaryMajorRequiredMin !== undefined;
   }
   return true;
-}, { message: '복수전공 요건은 필수입니다.' })
+}, { message: creditFieldMessages.missing(['secondaryMajorCredits', 'secondaryMajorRequiredMin']) })
 .refine(data => {
   if (data.majorType === 'minor') {
     return data.minorCredits !== undefined && data.minorRequiredMin !== undefined && data.minorPrimaryMajorMin !== undefined;
   }
   return true;
-}, { message: '부전공 요건은 필수입니다.' })
+}, { message: creditFieldMessages.missing(['minorCredits', 'minorRequiredMin', 'minorPrimaryMajorMin']) })
 .refine(data => {
   const secondary = data.majorType === 'double' ? (data.secondaryMajorCredits ?? 0) : 0;
   const minor = data.majorType === 'minor' ? (data.minorCredits ?? 0) : 0;
   return data.primaryMajorCredits + secondary + minor + data.generalCredits <= data.totalCredits;
-}, { message: '전공+교양 학점 합이 졸업학점을 초과합니다.' })
+}, { error: (issue) => `${creditSumOverTotalMessage((issue.input as { majorType: MajorType }).majorType)}.` })
 .superRefine((data, ctx) => {
   // 기이수 필드 간 정합성 (총 >= 트랙 합계, 핵심 <= 전공)
   for (const message of Object.values(validatePriorCredits(data))) {

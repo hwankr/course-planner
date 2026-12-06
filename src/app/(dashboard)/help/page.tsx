@@ -140,11 +140,11 @@ export default function HelpPage() {
               start={5}
               steps={[
                 <>
-                  <HelpUi>졸업 요건 설정</HelpUi>에서 <HelpUi>기준 연도</HelpUi>를 확인해요. 채워진 기준 학점을 포털에서
-                  조회한 값과 맞춰 보고, 다르면 직접 고쳐요.
+                  <HelpUi>졸업 요건 설정</HelpUi>에서 <HelpUi>기준 연도</HelpUi>를 확인해요. <HelpUi>졸업 기준</HelpUi>에 채워진
+                  값을 포털에서 조회한 값과 맞춰 보고, 다르면 직접 고쳐요.
                 </>,
                 <>
-                  <HelpUi>취득 학점</HelpUi>에 성적표의 이수 학점을 넣어요.
+                  <HelpUi>기이수 학점</HelpUi>에 성적표의 이수 학점을 넣어요.
                 </>,
                 <>
                   <HelpUi>완료</HelpUi>를 눌러요.
@@ -278,7 +278,7 @@ export default function HelpPage() {
             <HelpSteps
               steps={[
                 <>
-                  <HelpUi>요건 수정</HelpUi>을 눌러 기준 학점과 기이수 학점을 고쳐요. 모바일은 연필 모양 버튼이에요.
+                  <HelpUi>요건 수정</HelpUi>을 눌러 졸업 기준과 기이수 학점을 고쳐요. 모바일은 연필 모양 버튼이에요.
                 </>,
               ]}
             />
@@ -290,8 +290,8 @@ export default function HelpPage() {
             />
             <HelpDefinitionList
               rows={[
-                { term: '전공핵심', detail: '전공 학점 중 전공핵심으로 채워야 하는 최소 학점이에요.' },
-                { term: '자유선택', detail: '졸업학점에서 전공(복수전공 · 부전공 포함) · 교양 학점을 뺀 나머지예요.' },
+                { term: '전공핵심', detail: '전공학점 중 전공핵심으로 채워야 하는 최소 학점이에요.' },
+                { term: '자유선택', detail: '졸업학점에서 전공학점(복수전공 · 부전공 학점 포함)과 교양학점을 뺀 나머지예요.' },
                 { term: '기이수 학점', detail: '성적표에 이미 있는 학점이에요.' },
                 {
                   term: '기이수에 반영된 마지막 학기',

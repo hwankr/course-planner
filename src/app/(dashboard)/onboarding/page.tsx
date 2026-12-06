@@ -17,13 +17,21 @@ import { DEFAULT_REQUIREMENT_YEAR } from '@/lib/constants';
 import { guessCurrentSemester } from '@/lib/currentSemester';
 import { BASE_CURRENT_SEMESTERS, currentSemesterKey, currentSemesterLabel } from '@/components/features/CurrentSemesterPicker';
 import { validatePriorCredits, type PriorCreditFields } from '@/lib/priorCredits';
+import {
+  CREDIT_FIELDS,
+  creditFieldAccessibleName,
+  creditFieldGroups,
+  creditFieldHint,
+  creditFieldMessages,
+  type CreditFieldKey,
+} from '@/lib/creditFieldNames';
 
 const EMPTY_DEPARTMENTS: { _id: string; code: string; name: string; college?: string }[] = [];
 
 // v2 패널 (Profile '기본 정보'): 흰 면 · 1px Line · 둥글기 16 · 여백 24(모바일 16), 제목 17/24 700
 const PANEL = 'flex min-w-0 flex-col rounded-2xl border border-line bg-surface p-4 md:p-6';
 const PANEL_TITLE = 'm-0 text-[17px] leading-6 font-bold tracking-[-0.02em] text-ink';
-// 패널 안 묶음 제목 (졸업 기준 · 취득 학점 …)
+// 패널 안 묶음 제목 (졸업 기준 · 기이수 학점 …)
 const GROUP_TITLE = 'm-0 border-b border-line pb-2.5 text-[15px] leading-[22px] font-bold tracking-[-0.01em] text-ink';
 
 // ── 오류 표시 모델 ─────────────────────────────────────────────────────
@@ -67,23 +75,20 @@ function validateProfile(v: ProfileValues): Partial<Record<ProfileField, string>
   return errors;
 }
 
-/** 2단계 학점 입력 하나. 화면에 그리는 목록과 검증하는 목록이 같다. */
+/** 2단계 학점 입력 하나. 화면에 그리는 목록과 검증하는 목록이 같다. 칸 이름 · 묶음은 이름표(creditFieldNames)에서 가져온다. */
 interface CreditField {
-  key: string;
-  label: string;
+  key: CreditFieldKey;
   value: number;
   set: (value: number) => void;
   min?: number;
-  /** 라벨 옆 짧은 설명 — 상자 아래에 두지 않아 옆 묶음과 줄이 맞는다 */
-  hint?: string;
 }
 const creditFieldId = (key: string) => `onboarding-${key}`;
 
-/** 학점 입력 하나의 숫자 문제(빈칸 · 정수 아님 · 최솟값 미만, 없으면 null). 규칙 · 문구는 HEAD 의 완료 검사와 같다. */
-function creditInputProblem({ label, value, min = 0 }: CreditField): string | null {
-  if (!Number.isFinite(value)) return `${label}을 입력해주세요.`;
-  if (!Number.isInteger(value)) return `${label}은 정수로 입력해주세요.`;
-  if (value < min) return `${label}은 ${min} 이상이어야 합니다.`;
+/** 학점 입력 하나의 숫자 문제(빈칸 · 정수 아님 · 최솟값 미만, 없으면 null). 규칙은 HEAD 의 완료 검사와 같다. */
+function creditInputProblem({ key, value, min = 0 }: CreditField): string | null {
+  if (!Number.isFinite(value)) return creditFieldMessages.empty(key);
+  if (!Number.isInteger(value)) return creditFieldMessages.notInteger(key);
+  if (value < min) return creditFieldMessages.belowMin(key, min);
   return null;
 }
 
@@ -206,85 +211,32 @@ export default function OnboardingPage() {
   const profileErrors = validateProfile(profileValues);
   const [shownProfileFields, setShownProfileFields] = useShownErrors(profileErrors);
 
-  // 2단계 학점 입력 — 묶음별로 화면에 그리는 목록. 검증도 이 목록만 본다(고르지 않은 전공 유형의 묶음은 그리지도 검증하지도 않는다).
-  const creditGroups: { title: string; fields: CreditField[] }[] = [
-    {
-      title: '졸업 기준',
-      fields: [
-        { key: 'totalCredits', label: '졸업학점', value: totalCredits, set: setTotalCredits, min: 1 },
-        { key: 'generalCredits', label: '교양학점', value: generalCredits, set: setGeneralCredits },
-        { key: 'primaryMajorCredits', label: '전공학점', value: primaryMajorCredits, set: setPrimaryMajorCredits },
-        {
-          key: 'primaryMajorRequiredMin',
-          label: '전공핵심 최소 이수학점',
-          value: primaryMajorRequiredMin,
-          set: setPrimaryMajorRequiredMin,
-        },
-      ],
-    },
-    {
-      title: '취득 학점',
-      fields: [
-        {
-          key: 'earnedTotalCredits',
-          label: '기이수 졸업학점',
-          value: earnedTotalCredits,
-          set: setEarnedTotalCredits,
-          hint: '전공+교양+기타',
-        },
-        { key: 'earnedGeneralCredits', label: '기이수 교양학점', value: earnedGeneralCredits, set: setEarnedGeneralCredits },
-        { key: 'earnedPrimaryMajorCredits', label: '기이수 전공학점', value: earnedPrimaryMajorCredits, set: setEarnedPrimaryMajorCredits },
-        {
-          key: 'earnedPrimaryMajorRequiredCredits',
-          label: '기이수 전공핵심학점',
-          value: earnedPrimaryMajorRequiredCredits,
-          set: setEarnedPrimaryMajorRequiredCredits,
-        },
-      ],
-    },
-    ...(majorType === 'double'
-      ? [
-          {
-            title: '복수전공 기준',
-            fields: [
-              { key: 'secondaryMajorCredits', label: '복수전공 전공학점', value: secondaryMajorCredits, set: setSecondaryMajorCredits },
-              { key: 'secondaryMajorRequiredMin', label: '복수전공 전공핵심 최소 이수학점', value: secondaryMajorRequiredMin, set: setSecondaryMajorRequiredMin },
-            ],
-          },
-          {
-            title: '복수전공 기이수',
-            fields: [
-              { key: 'earnedSecondaryMajorCredits', label: '기이수 복수전공 전공학점', value: earnedSecondaryMajorCredits, set: setEarnedSecondaryMajorCredits },
-              {
-                key: 'earnedSecondaryMajorRequiredCredits',
-                label: '기이수 복수전공 전공핵심',
-                value: earnedSecondaryMajorRequiredCredits,
-                set: setEarnedSecondaryMajorRequiredCredits,
-              },
-            ],
-          },
-        ]
-      : []),
-    ...(majorType === 'minor'
-      ? [
-          {
-            title: '부전공 기준',
-            fields: [
-              { key: 'minorCredits', label: '부전공 전공학점', value: minorCredits, set: setMinorCredits },
-              { key: 'minorRequiredMin', label: '부전공 전공핵심 최소 이수학점', value: minorRequiredMin, set: setMinorRequiredMin },
-              { key: 'minorPrimaryMajorMin', label: '부전공시 주전공 최소학점', value: minorPrimaryMajorMin, set: setMinorPrimaryMajorMin },
-            ],
-          },
-          {
-            title: '부전공 기이수',
-            fields: [
-              { key: 'earnedMinorCredits', label: '기이수 부전공 전공학점', value: earnedMinorCredits, set: setEarnedMinorCredits },
-              { key: 'earnedMinorRequiredCredits', label: '기이수 부전공 전공핵심', value: earnedMinorRequiredCredits, set: setEarnedMinorRequiredCredits },
-            ],
-          },
-        ]
-      : []),
-  ];
+  // 2단계 학점 입력 — 이름표의 묶음 · 칸 순서(creditFieldGroups)대로 화면에 그리는 목록. 검증도 이 목록만 본다
+  // (고르지 않은 전공 유형의 칸은 그리지도 검증하지도 않는다).
+  const creditInputs: Record<CreditFieldKey, Omit<CreditField, 'key'>> = {
+    totalCredits: { value: totalCredits, set: setTotalCredits, min: 1 },
+    generalCredits: { value: generalCredits, set: setGeneralCredits },
+    primaryMajorCredits: { value: primaryMajorCredits, set: setPrimaryMajorCredits },
+    primaryMajorRequiredMin: { value: primaryMajorRequiredMin, set: setPrimaryMajorRequiredMin },
+    secondaryMajorCredits: { value: secondaryMajorCredits, set: setSecondaryMajorCredits },
+    secondaryMajorRequiredMin: { value: secondaryMajorRequiredMin, set: setSecondaryMajorRequiredMin },
+    minorCredits: { value: minorCredits, set: setMinorCredits },
+    minorRequiredMin: { value: minorRequiredMin, set: setMinorRequiredMin },
+    minorPrimaryMajorMin: { value: minorPrimaryMajorMin, set: setMinorPrimaryMajorMin },
+    earnedTotalCredits: { value: earnedTotalCredits, set: setEarnedTotalCredits },
+    earnedGeneralCredits: { value: earnedGeneralCredits, set: setEarnedGeneralCredits },
+    earnedPrimaryMajorCredits: { value: earnedPrimaryMajorCredits, set: setEarnedPrimaryMajorCredits },
+    earnedPrimaryMajorRequiredCredits: { value: earnedPrimaryMajorRequiredCredits, set: setEarnedPrimaryMajorRequiredCredits },
+    earnedSecondaryMajorCredits: { value: earnedSecondaryMajorCredits, set: setEarnedSecondaryMajorCredits },
+    earnedSecondaryMajorRequiredCredits: { value: earnedSecondaryMajorRequiredCredits, set: setEarnedSecondaryMajorRequiredCredits },
+    earnedMinorCredits: { value: earnedMinorCredits, set: setEarnedMinorCredits },
+    earnedMinorRequiredCredits: { value: earnedMinorRequiredCredits, set: setEarnedMinorRequiredCredits },
+  };
+  const creditGroups = creditFieldGroups(majorType).map(({ group, title, fields }) => ({
+    group,
+    title,
+    fields: fields.map((key): CreditField => ({ key, ...creditInputs[key] })),
+  }));
   // 기이수 정합성 검사에 들어가는 값 (validatePriorCredits 가 majorType 에 맞는 칸만 본다)
   const priorValues: PriorCreditFields = {
     majorType,
@@ -455,15 +407,17 @@ export default function OnboardingPage() {
     setServerError('');
   };
 
-  const creditInput = ({ key, label, value, set, min = 0, hint }: CreditField) => {
+  const creditInput = ({ key, value, set, min = 0 }: CreditField) => {
     const id = creditFieldId(key);
     return (
       <Input
         key={key}
-        label={label}
+        // 보이는 라벨은 칸 이름, 접근성 이름은 묶음까지 담은 이름(같은 칸 이름이 둘이어도 겹치지 않게)
+        label={CREDIT_FIELDS[key].label}
+        aria-label={creditFieldAccessibleName(key)}
         type="number"
         id={id}
-        labelHint={hint}
+        labelHint={creditFieldHint(key)}
         error={shownCreditIds.includes(id) ? creditErrors.all[id] : undefined}
         required
         step={1}
@@ -740,7 +694,7 @@ export default function OnboardingPage() {
                 졸업 요건 설정
               </h2>
               <p className="m-0 text-[13px] leading-[18px] text-ink-2">
-                졸업 기준과 취득 학점을 잘 모르시나요?{' '}
+                졸업 기준과 기이수 학점을 잘 모르시나요?{' '}
                 <Link
                   href="/help/graduation-guide"
                   className="-my-[13px] inline-block py-[13px] font-semibold text-accent underline underline-offset-[3px] hover:text-accent-hover"
@@ -785,14 +739,20 @@ export default function OnboardingPage() {
               </Notice>
             )}
 
-            {/* 왼쪽 졸업 기준 · 오른쪽 취득 학점, 복수전공 · 부전공이면 그 기준 · 기이수 묶음이 다음 줄 (creditGroups) */}
+            {/* 왼쪽 열: 졸업 기준(+ 복수전공 · 부전공) · 오른쪽 열: 기이수 학점. 모바일은 한 열로 같은 순서 (creditGroups) */}
             <div className="grid grid-cols-1 gap-x-6 gap-y-6 md:grid-cols-2">
-              {creditGroups.map((group) => (
-                <div key={group.title} className="flex min-w-0 flex-col gap-3.5">
-                  <h3 className={GROUP_TITLE}>{group.title}</h3>
-                  {group.fields.map(creditInput)}
-                </div>
-              ))}
+              {[creditGroups.filter((group) => group.group !== 'earned'), creditGroups.filter((group) => group.group === 'earned')].map(
+                (column) => (
+                  <div key={column[0].group} className="flex min-w-0 flex-col gap-6">
+                    {column.map((group) => (
+                      <div key={group.group} className="flex min-w-0 flex-col gap-3.5">
+                        <h3 className={GROUP_TITLE}>{group.title}</h3>
+                        {group.fields.map(creditInput)}
+                      </div>
+                    ))}
+                  </div>
+                )
+              )}
             </div>
 
             {autoFillMessage && (

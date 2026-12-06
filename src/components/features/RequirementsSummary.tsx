@@ -572,7 +572,7 @@ export function RequirementsSummary({ layout = 'desktop', caption }: Requirement
           prior: priorSecondaryMajor,
           subs: [{
             key: 'secondary-core',
-            label: '복수전공 핵심',
+            label: '복수전공핵심',
             shortLabel: '핵심',
             earned: secondaryMajor.requiredMin.earned,
             enrolled: secondaryMajor.requiredMin.enrolled ?? 0,
@@ -593,7 +593,7 @@ export function RequirementsSummary({ layout = 'desktop', caption }: Requirement
           prior: priorMinor,
           subs: [{
             key: 'minor-core',
-            label: '부전공 핵심',
+            label: '부전공핵심',
             shortLabel: '핵심',
             earned: minor.requiredMin.earned,
             enrolled: minor.requiredMin.enrolled ?? 0,

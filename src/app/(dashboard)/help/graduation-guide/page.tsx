@@ -56,22 +56,20 @@ function HeadCell({ screen, children }: { screen: string; children: React.ReactN
   );
 }
 
-/** 포털 표의 값 → 앱 칸 (초기 설정 · 요건 수정) */
+/** 포털 표의 값 → 앱 칸 (초기 설정과 요건 수정은 칸 이름이 같다) */
 function CreditMappingTable({ group }: { group: CreditMappingGroup }) {
   return (
-    <table className="mt-5 w-full max-w-[560px] table-fixed border-collapse text-left text-[14px] leading-5 text-ink">
+    <table className="mt-5 w-full max-w-[400px] table-fixed border-collapse text-left text-[14px] leading-5 text-ink">
       <colgroup>
-        <col className="w-[30%]" />
-        <col className="w-[38%]" />
-        <col className="w-[32%]" />
+        <col className="w-1/2" />
+        <col className="w-1/2" />
       </colgroup>
       <thead>
         <tr>
           <HeadCell screen="포털">
             <span data-portal-name="">{group.portal}</span>
           </HeadCell>
-          <HeadCell screen="초기 설정">{group.onboarding}</HeadCell>
-          <HeadCell screen="요건 수정">{group.form}</HeadCell>
+          <HeadCell screen="앱">{group.app}</HeadCell>
         </tr>
       </thead>
       <tbody>
@@ -85,8 +83,7 @@ function CreditMappingTable({ group }: { group: CreditMappingGroup }) {
                 </span>
               </span>
             </th>
-            <td className="py-2.5 pr-3 align-top">{row.onboarding}</td>
-            <td className="py-2.5 align-top">{row.form}</td>
+            <td className="py-2.5 align-top">{row.app}</td>
           </tr>
         ))}
       </tbody>

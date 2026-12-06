@@ -5,6 +5,15 @@ import Link from 'next/link';
 import { HelpCircle } from 'lucide-react';
 import { Button, Input, Notice, Select } from '@/components/ui';
 import { validatePriorCredits, isSemesterCoveredByPrior } from '@/lib/priorCredits';
+import {
+  CREDIT_FIELDS,
+  CREDIT_GROUP_TITLES,
+  creditFieldAccessibleName,
+  creditFieldHint,
+  creditFieldMessages,
+  creditSumOverTotalMessage,
+  type CreditFieldKey,
+} from '@/lib/creditFieldNames';
 import type { MajorType } from '@/types';
 
 interface RequirementFormData {
@@ -96,28 +105,31 @@ function FormSection({ title, description, children }: { title: string; descript
   );
 }
 
-/** 숫자 입력 (v2 상자 46px) — 라벨은 Input이 htmlFor로 연결한다 */
+/** 학점 칸 하나의 숫자 문제 — 빈칸이면 입력 안내, 그 밖에는 최솟값 안내 (막는 조건: 숫자가 아니거나 min 미만) */
+function creditInputProblem(field: CreditFieldKey, value: number, min = 0) {
+  return isNaN(value) ? creditFieldMessages.empty(field) : creditFieldMessages.belowMin(field, min);
+}
+
+/** 숫자 입력 (v2 상자 46px) — 보이는 라벨은 칸 이름(Input이 htmlFor로 연결), 접근성 이름은 묶음까지 담은 이름(같은 칸 이름이 둘이어도 겹치지 않게) */
 function NumberField({
-  label,
+  field,
   value,
   onChange,
   placeholder,
   min = '0',
   error,
-  labelHint,
 }: {
-  label: string;
+  field: CreditFieldKey;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
   min?: string;
   error?: string;
-  /** 라벨 옆 짧은 설명 — 상자 아래에 두지 않아 옆 칸과 줄이 맞는다 */
-  labelHint?: string;
 }) {
   return (
     <Input
-      label={label}
+      label={CREDIT_FIELDS[field].label}
+      aria-label={creditFieldAccessibleName(field)}
       type="number"
       inputMode="numeric"
       value={value}
@@ -125,7 +137,8 @@ function NumberField({
       placeholder={placeholder}
       min={min}
       error={error}
-      labelHint={labelHint}
+      // 라벨 옆 짧은 설명 — 상자 아래에 두지 않아 옆 칸과 줄이 맞는다
+      labelHint={creditFieldHint(field)}
     />
   );
 }
@@ -213,14 +226,14 @@ export function RequirementForm({ initialData, onSubmit, onCancel, isLoading, on
     const eGeneral = parseInt(earnedGeneralCredits, 10);
     const eMajorReq = parseInt(earnedPrimaryMajorRequiredCredits, 10);
 
-    if (isNaN(total) || total < 1) newErrors.totalCredits = '1 이상의 학점을 입력하세요';
-    if (isNaN(major) || major < 0) newErrors.primaryMajorCredits = '0 이상의 학점을 입력하세요';
-    if (isNaN(majorReq) || majorReq < 0) newErrors.primaryMajorRequiredMin = '0 이상의 학점을 입력하세요';
-    if (isNaN(general) || general < 0) newErrors.generalCredits = '0 이상의 학점을 입력하세요';
-    if (isNaN(eTotal) || eTotal < 0) newErrors.earnedTotalCredits = '0 이상의 학점을 입력하세요';
-    if (isNaN(eMajor) || eMajor < 0) newErrors.earnedPrimaryMajorCredits = '0 이상의 학점을 입력하세요';
-    if (isNaN(eGeneral) || eGeneral < 0) newErrors.earnedGeneralCredits = '0 이상의 학점을 입력하세요';
-    if (isNaN(eMajorReq) || eMajorReq < 0) newErrors.earnedPrimaryMajorRequiredCredits = '0 이상의 학점을 입력하세요';
+    if (isNaN(total) || total < 1) newErrors.totalCredits = creditInputProblem('totalCredits', total, 1);
+    if (isNaN(major) || major < 0) newErrors.primaryMajorCredits = creditInputProblem('primaryMajorCredits', major);
+    if (isNaN(majorReq) || majorReq < 0) newErrors.primaryMajorRequiredMin = creditInputProblem('primaryMajorRequiredMin', majorReq);
+    if (isNaN(general) || general < 0) newErrors.generalCredits = creditInputProblem('generalCredits', general);
+    if (isNaN(eTotal) || eTotal < 0) newErrors.earnedTotalCredits = creditInputProblem('earnedTotalCredits', eTotal);
+    if (isNaN(eMajor) || eMajor < 0) newErrors.earnedPrimaryMajorCredits = creditInputProblem('earnedPrimaryMajorCredits', eMajor);
+    if (isNaN(eGeneral) || eGeneral < 0) newErrors.earnedGeneralCredits = creditInputProblem('earnedGeneralCredits', eGeneral);
+    if (isNaN(eMajorReq) || eMajorReq < 0) newErrors.earnedPrimaryMajorRequiredCredits = creditInputProblem('earnedPrimaryMajorRequiredCredits', eMajorReq);
 
     // Double major validation
     if (majorType === 'double') {
@@ -229,14 +242,14 @@ export function RequirementForm({ initialData, onSubmit, onCancel, isLoading, on
       const eSecMajor = parseInt(earnedSecondaryMajorCredits, 10);
       const eSecMajorReq = parseInt(earnedSecondaryMajorRequiredCredits, 10);
 
-      if (isNaN(secMajor) || secMajor < 0) newErrors.secondaryMajorCredits = '0 이상의 학점을 입력하세요';
-      if (isNaN(secMajorReq) || secMajorReq < 0) newErrors.secondaryMajorRequiredMin = '0 이상의 학점을 입력하세요';
-      if (isNaN(eSecMajor) || eSecMajor < 0) newErrors.earnedSecondaryMajorCredits = '0 이상의 학점을 입력하세요';
-      if (isNaN(eSecMajorReq) || eSecMajorReq < 0) newErrors.earnedSecondaryMajorRequiredCredits = '0 이상의 학점을 입력하세요';
+      if (isNaN(secMajor) || secMajor < 0) newErrors.secondaryMajorCredits = creditInputProblem('secondaryMajorCredits', secMajor);
+      if (isNaN(secMajorReq) || secMajorReq < 0) newErrors.secondaryMajorRequiredMin = creditInputProblem('secondaryMajorRequiredMin', secMajorReq);
+      if (isNaN(eSecMajor) || eSecMajor < 0) newErrors.earnedSecondaryMajorCredits = creditInputProblem('earnedSecondaryMajorCredits', eSecMajor);
+      if (isNaN(eSecMajorReq) || eSecMajorReq < 0) newErrors.earnedSecondaryMajorRequiredCredits = creditInputProblem('earnedSecondaryMajorRequiredCredits', eSecMajorReq);
 
       if (!newErrors.secondaryMajorRequiredMin && !newErrors.secondaryMajorCredits) {
         if (secMajorReq > secMajor) {
-          newErrors.secondaryMajorRequiredMin = '복수전공핵심은 복수전공학점 이하여야 합니다';
+          newErrors.secondaryMajorRequiredMin = creditFieldMessages.notAbove('secondaryMajorRequiredMin', 'secondaryMajorCredits');
         }
       }
     }
@@ -249,15 +262,15 @@ export function RequirementForm({ initialData, onSubmit, onCancel, isLoading, on
       const eMinor = parseInt(earnedMinorCredits, 10);
       const eMinorReq = parseInt(earnedMinorRequiredCredits, 10);
 
-      if (isNaN(minor) || minor < 0) newErrors.minorCredits = '0 이상의 학점을 입력하세요';
-      if (isNaN(minorReq) || minorReq < 0) newErrors.minorRequiredMin = '0 이상의 학점을 입력하세요';
-      if (isNaN(minorPrimaryReq) || minorPrimaryReq < 0) newErrors.minorPrimaryMajorMin = '0 이상의 학점을 입력하세요';
-      if (isNaN(eMinor) || eMinor < 0) newErrors.earnedMinorCredits = '0 이상의 학점을 입력하세요';
-      if (isNaN(eMinorReq) || eMinorReq < 0) newErrors.earnedMinorRequiredCredits = '0 이상의 학점을 입력하세요';
+      if (isNaN(minor) || minor < 0) newErrors.minorCredits = creditInputProblem('minorCredits', minor);
+      if (isNaN(minorReq) || minorReq < 0) newErrors.minorRequiredMin = creditInputProblem('minorRequiredMin', minorReq);
+      if (isNaN(minorPrimaryReq) || minorPrimaryReq < 0) newErrors.minorPrimaryMajorMin = creditInputProblem('minorPrimaryMajorMin', minorPrimaryReq);
+      if (isNaN(eMinor) || eMinor < 0) newErrors.earnedMinorCredits = creditInputProblem('earnedMinorCredits', eMinor);
+      if (isNaN(eMinorReq) || eMinorReq < 0) newErrors.earnedMinorRequiredCredits = creditInputProblem('earnedMinorRequiredCredits', eMinorReq);
 
       if (!newErrors.minorRequiredMin && !newErrors.minorCredits) {
         if (minorReq > minor) {
-          newErrors.minorRequiredMin = '부전공핵심은 부전공학점 이하여야 합니다';
+          newErrors.minorRequiredMin = creditFieldMessages.notAbove('minorRequiredMin', 'minorCredits');
         }
       }
     }
@@ -265,7 +278,7 @@ export function RequirementForm({ initialData, onSubmit, onCancel, isLoading, on
     // Cross-field validation
     if (!newErrors.primaryMajorRequiredMin && !newErrors.primaryMajorCredits) {
       if (majorReq > major) {
-        newErrors.primaryMajorRequiredMin = '전공핵심은 전공학점 이하여야 합니다';
+        newErrors.primaryMajorRequiredMin = creditFieldMessages.notAbove('primaryMajorRequiredMin', 'primaryMajorCredits');
       }
     }
 
@@ -274,7 +287,7 @@ export function RequirementForm({ initialData, onSubmit, onCancel, isLoading, on
       const minor = majorType === 'minor' ? parseInt(minorCredits, 10) || 0 : 0;
 
       if (major + secMajor + minor + general > total) {
-        newErrors.totalCredits = '전공 + 복수전공/부전공 + 교양 학점이 졸업학점을 초과합니다';
+        newErrors.totalCredits = creditSumOverTotalMessage(majorType);
       }
     }
 
@@ -369,7 +382,7 @@ export function RequirementForm({ initialData, onSubmit, onCancel, isLoading, on
         {/* 안내 링크 */}
         <p className="m-0 flex flex-wrap items-center gap-x-1.5 pt-3 pb-4 text-[13px] leading-[18px] text-ink-2">
           <HelpCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
-          졸업 기준과 취득 학점을 잘 모르시나요?
+          졸업 기준과 기이수 학점을 잘 모르시나요?
           <Link href="/help/graduation-guide" className="font-semibold text-accent underline-offset-2 hover:text-accent-hover hover:underline">
             확인 방법 보기
           </Link>
@@ -427,38 +440,38 @@ export function RequirementForm({ initialData, onSubmit, onCancel, isLoading, on
         </FormSection>
 
         {/* 졸업 기준 */}
-        <FormSection title="졸업 기준">
+        <FormSection title={CREDIT_GROUP_TITLES.requirement}>
           <div className={fieldGridClass}>
-            <NumberField label="졸업학점" value={totalCredits} onChange={setTotalCredits} placeholder="예: 130" min="1" error={errors.totalCredits} />
-            <NumberField label="교양학점" value={generalCredits} onChange={setGeneralCredits} placeholder="예: 30" error={errors.generalCredits} />
-            <NumberField label="전공학점" value={primaryMajorCredits} onChange={setPrimaryMajorCredits} placeholder="예: 60" error={errors.primaryMajorCredits} />
-            <NumberField label="전공핵심 (최소)" value={primaryMajorRequiredMin} onChange={setPrimaryMajorRequiredMin} placeholder="예: 24" error={errors.primaryMajorRequiredMin} />
+            <NumberField field="totalCredits" value={totalCredits} onChange={setTotalCredits} placeholder="예: 130" min="1" error={errors.totalCredits} />
+            <NumberField field="generalCredits" value={generalCredits} onChange={setGeneralCredits} placeholder="예: 30" error={errors.generalCredits} />
+            <NumberField field="primaryMajorCredits" value={primaryMajorCredits} onChange={setPrimaryMajorCredits} placeholder="예: 60" error={errors.primaryMajorCredits} />
+            <NumberField field="primaryMajorRequiredMin" value={primaryMajorRequiredMin} onChange={setPrimaryMajorRequiredMin} placeholder="예: 24" error={errors.primaryMajorRequiredMin} />
           </div>
         </FormSection>
 
         {/* 복수전공 */}
         {majorType === 'double' && (
-          <FormSection title="복수전공">
+          <FormSection title={CREDIT_GROUP_TITLES.secondary}>
             <div className={fieldGridClass}>
-              <NumberField label="복수전공 학점" value={secondaryMajorCredits} onChange={setSecondaryMajorCredits} placeholder="예: 60" error={errors.secondaryMajorCredits} />
-              <NumberField label="복수전공핵심 (최소)" value={secondaryMajorRequiredMin} onChange={setSecondaryMajorRequiredMin} placeholder="예: 24" error={errors.secondaryMajorRequiredMin} />
+              <NumberField field="secondaryMajorCredits" value={secondaryMajorCredits} onChange={setSecondaryMajorCredits} placeholder="예: 60" error={errors.secondaryMajorCredits} />
+              <NumberField field="secondaryMajorRequiredMin" value={secondaryMajorRequiredMin} onChange={setSecondaryMajorRequiredMin} placeholder="예: 24" error={errors.secondaryMajorRequiredMin} />
             </div>
           </FormSection>
         )}
 
         {/* 부전공 */}
         {majorType === 'minor' && (
-          <FormSection title="부전공">
+          <FormSection title={CREDIT_GROUP_TITLES.minor}>
             <div className={fieldGridClass}>
-              <NumberField label="부전공 학점" value={minorCredits} onChange={setMinorCredits} placeholder="예: 21" error={errors.minorCredits} />
-              <NumberField label="부전공핵심 (최소)" value={minorRequiredMin} onChange={setMinorRequiredMin} placeholder="예: 9" error={errors.minorRequiredMin} />
-              <NumberField label="주전공 최소 학점" value={minorPrimaryMajorMin} onChange={setMinorPrimaryMajorMin} placeholder="예: 63" error={errors.minorPrimaryMajorMin} />
+              <NumberField field="minorCredits" value={minorCredits} onChange={setMinorCredits} placeholder="예: 21" error={errors.minorCredits} />
+              <NumberField field="minorRequiredMin" value={minorRequiredMin} onChange={setMinorRequiredMin} placeholder="예: 9" error={errors.minorRequiredMin} />
+              <NumberField field="minorPrimaryMajorMin" value={minorPrimaryMajorMin} onChange={setMinorPrimaryMajorMin} placeholder="예: 63" error={errors.minorPrimaryMajorMin} />
             </div>
           </FormSection>
         )}
 
         {/* 기이수 학점 */}
-        <FormSection title="기이수 학점" description="성적표 기준으로 이미 이수한 학점">
+        <FormSection title={CREDIT_GROUP_TITLES.earned} description="성적표 기준으로 이미 이수한 학점">
           {showCutoffSuggestion && suggestedCutoff && (
             <Notice tone="accent" role="status" className="flex flex-col items-start gap-1.5">
               <span>
@@ -499,27 +512,20 @@ export function RequirementForm({ initialData, onSubmit, onCancel, isLoading, on
             </div>
           )}
           <div className={fieldGridClass}>
-            <NumberField
-              label="졸업학점"
-              value={earnedTotalCredits}
-              onChange={setEarnedTotalCredits}
-              placeholder="0"
-              labelHint="전공+교양+기타"
-              error={errors.earnedTotalCredits}
-            />
-            <NumberField label="교양" value={earnedGeneralCredits} onChange={setEarnedGeneralCredits} placeholder="0" error={errors.earnedGeneralCredits} />
-            <NumberField label="전공" value={earnedPrimaryMajorCredits} onChange={setEarnedPrimaryMajorCredits} placeholder="0" error={errors.earnedPrimaryMajorCredits} />
-            <NumberField label="전공핵심" value={earnedPrimaryMajorRequiredCredits} onChange={setEarnedPrimaryMajorRequiredCredits} placeholder="0" error={errors.earnedPrimaryMajorRequiredCredits} />
+            <NumberField field="earnedTotalCredits" value={earnedTotalCredits} onChange={setEarnedTotalCredits} placeholder="0" error={errors.earnedTotalCredits} />
+            <NumberField field="earnedGeneralCredits" value={earnedGeneralCredits} onChange={setEarnedGeneralCredits} placeholder="0" error={errors.earnedGeneralCredits} />
+            <NumberField field="earnedPrimaryMajorCredits" value={earnedPrimaryMajorCredits} onChange={setEarnedPrimaryMajorCredits} placeholder="0" error={errors.earnedPrimaryMajorCredits} />
+            <NumberField field="earnedPrimaryMajorRequiredCredits" value={earnedPrimaryMajorRequiredCredits} onChange={setEarnedPrimaryMajorRequiredCredits} placeholder="0" error={errors.earnedPrimaryMajorRequiredCredits} />
             {majorType === 'double' && (
               <>
-                <NumberField label="복수전공" value={earnedSecondaryMajorCredits} onChange={setEarnedSecondaryMajorCredits} placeholder="0" error={errors.earnedSecondaryMajorCredits} />
-                <NumberField label="복수전공핵심" value={earnedSecondaryMajorRequiredCredits} onChange={setEarnedSecondaryMajorRequiredCredits} placeholder="0" error={errors.earnedSecondaryMajorRequiredCredits} />
+                <NumberField field="earnedSecondaryMajorCredits" value={earnedSecondaryMajorCredits} onChange={setEarnedSecondaryMajorCredits} placeholder="0" error={errors.earnedSecondaryMajorCredits} />
+                <NumberField field="earnedSecondaryMajorRequiredCredits" value={earnedSecondaryMajorRequiredCredits} onChange={setEarnedSecondaryMajorRequiredCredits} placeholder="0" error={errors.earnedSecondaryMajorRequiredCredits} />
               </>
             )}
             {majorType === 'minor' && (
               <>
-                <NumberField label="부전공" value={earnedMinorCredits} onChange={setEarnedMinorCredits} placeholder="0" error={errors.earnedMinorCredits} />
-                <NumberField label="부전공핵심" value={earnedMinorRequiredCredits} onChange={setEarnedMinorRequiredCredits} placeholder="0" error={errors.earnedMinorRequiredCredits} />
+                <NumberField field="earnedMinorCredits" value={earnedMinorCredits} onChange={setEarnedMinorCredits} placeholder="0" error={errors.earnedMinorCredits} />
+                <NumberField field="earnedMinorRequiredCredits" value={earnedMinorRequiredCredits} onChange={setEarnedMinorRequiredCredits} placeholder="0" error={errors.earnedMinorRequiredCredits} />
               </>
             )}
           </div>

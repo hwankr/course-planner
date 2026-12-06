@@ -5,6 +5,7 @@
  */
 
 import mongoose, { Schema, Model } from 'mongoose';
+import { creditFieldMessages } from '@/lib/creditFieldNames';
 
 export interface IGraduationRequirementDocument extends mongoose.Document {
   user: mongoose.Types.ObjectId;
@@ -59,83 +60,83 @@ const graduationRequirementSchema = new Schema<IGraduationRequirementDocument>(
     },
     totalCredits: {
       type: Number,
-      required: [true, '졸업학점은 필수입니다.'],
-      min: [1, '졸업학점은 1 이상이어야 합니다.'],
+      required: [true, creditFieldMessages.required('totalCredits')],
+      min: [1, creditFieldMessages.belowMin('totalCredits', 1)],
     },
     generalCredits: {
       type: Number,
-      required: [true, '교양학점은 필수입니다.'],
-      min: [0, '교양학점은 0 이상이어야 합니다.'],
+      required: [true, creditFieldMessages.required('generalCredits')],
+      min: [0, creditFieldMessages.belowMin('generalCredits', 0)],
     },
     primaryMajorCredits: {
       type: Number,
       required: false, // TODO: restore required:true after migration
-      min: [0, '주전공 학점은 0 이상이어야 합니다.'],
+      min: [0, creditFieldMessages.belowMin('primaryMajorCredits', 0)],
     },
     primaryMajorRequiredMin: {
       type: Number,
       required: false, // TODO: restore required:true after migration
-      min: [0, '주전공 핵심 최소학점은 0 이상이어야 합니다.'],
+      min: [0, creditFieldMessages.belowMin('primaryMajorRequiredMin', 0)],
     },
     secondaryMajorCredits: {
       type: Number,
-      min: [0, '복수전공 학점은 0 이상이어야 합니다.'],
+      min: [0, creditFieldMessages.belowMin('secondaryMajorCredits', 0)],
     },
     secondaryMajorRequiredMin: {
       type: Number,
-      min: [0, '복수전공 핵심 최소학점은 0 이상이어야 합니다.'],
+      min: [0, creditFieldMessages.belowMin('secondaryMajorRequiredMin', 0)],
     },
     minorCredits: {
       type: Number,
-      min: [0, '부전공 학점은 0 이상이어야 합니다.'],
+      min: [0, creditFieldMessages.belowMin('minorCredits', 0)],
     },
     minorRequiredMin: {
       type: Number,
-      min: [0, '부전공 핵심 최소학점은 0 이상이어야 합니다.'],
+      min: [0, creditFieldMessages.belowMin('minorRequiredMin', 0)],
     },
     minorPrimaryMajorMin: {
       type: Number,
-      min: [0, '부전공 시 주전공 최소학점은 0 이상이어야 합니다.'],
+      min: [0, creditFieldMessages.belowMin('minorPrimaryMajorMin', 0)],
     },
     earnedTotalCredits: {
       type: Number,
       default: 0,
-      min: [0, '기이수 졸업학점은 0 이상이어야 합니다.'],
+      min: [0, creditFieldMessages.belowMin('earnedTotalCredits', 0)],
     },
     earnedGeneralCredits: {
       type: Number,
       default: 0,
-      min: [0, '기이수 교양학점은 0 이상이어야 합니다.'],
+      min: [0, creditFieldMessages.belowMin('earnedGeneralCredits', 0)],
     },
     earnedPrimaryMajorCredits: {
       type: Number,
       default: 0,
-      min: [0, '기이수 주전공 학점은 0 이상이어야 합니다.'],
+      min: [0, creditFieldMessages.belowMin('earnedPrimaryMajorCredits', 0)],
     },
     earnedPrimaryMajorRequiredCredits: {
       type: Number,
       default: 0,
-      min: [0, '기이수 주전공 핵심학점은 0 이상이어야 합니다.'],
+      min: [0, creditFieldMessages.belowMin('earnedPrimaryMajorRequiredCredits', 0)],
     },
     earnedSecondaryMajorCredits: {
       type: Number,
       default: 0,
-      min: [0, '기이수 복수전공 학점은 0 이상이어야 합니다.'],
+      min: [0, creditFieldMessages.belowMin('earnedSecondaryMajorCredits', 0)],
     },
     earnedSecondaryMajorRequiredCredits: {
       type: Number,
       default: 0,
-      min: [0, '기이수 복수전공 핵심학점은 0 이상이어야 합니다.'],
+      min: [0, creditFieldMessages.belowMin('earnedSecondaryMajorRequiredCredits', 0)],
     },
     earnedMinorCredits: {
       type: Number,
       default: 0,
-      min: [0, '기이수 부전공 학점은 0 이상이어야 합니다.'],
+      min: [0, creditFieldMessages.belowMin('earnedMinorCredits', 0)],
     },
     earnedMinorRequiredCredits: {
       type: Number,
       default: 0,
-      min: [0, '기이수 부전공 핵심학점은 0 이상이어야 합니다.'],
+      min: [0, creditFieldMessages.belowMin('earnedMinorRequiredCredits', 0)],
     },
     priorCutoffYear: {
       type: Number,

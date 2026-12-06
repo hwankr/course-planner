@@ -9,9 +9,10 @@ import GraduationGuidePage from '../src/app/(dashboard)/help/graduation-guide/pa
 import { metadata } from '../src/app/(dashboard)/help/graduation-guide/layout';
 import { guideCreditMapping } from '../src/app/(dashboard)/help/_components/guideCreditMapping';
 import { guideFigures } from '../src/app/(dashboard)/help/_components/guideFigures';
+import { CREDIT_FIELDS, CREDIT_GROUP_TITLES } from '../src/lib/creditFieldNames';
 
 // 졸업요건 조회 가이드(/help/graduation-guide): 사진 목록 ↔ PNG, 단계 ↔ 사진 강조, 찾아가는 길 ↔ 단계 순서,
-// 포털 이름 ↔ 사진에 보이는 글자, 앱 칸 이름 ↔ 그 화면의 소스
+// 포털 이름 ↔ 사진에 보이는 글자, 앱 칸 이름 ↔ 이름표(초기 설정 · 요건 수정이 함께 쓴다)
 
 const root = path.resolve(__dirname, '..');
 const html = renderToStaticMarkup(createElement(GraduationGuidePage));
@@ -179,29 +180,53 @@ test('본문이 굵게 인용한 앱 이름은 그 화면의 소스에 글자 �
   assert.deepEqual(missing, []);
 });
 
-test('포털 값 → 앱 칸 표의 앱 이름은 초기 설정 · 요건 수정 화면의 소스에 글자 그대로 있고, 표에 그대로 보인다', async () => {
-  const onboarding = await textsOf(ONBOARDING);
-  const form = await textsOf(FORM);
-  const missing: string[] = [];
+test('포털 값 → 앱 칸 표는 앱 열 하나이고, 앱 이름은 이름표의 묶음 제목 · 칸 이름 그대로 표에 보인다', () => {
+  // 앱 이름은 초기 설정 2단계와 요건 수정 폼이 함께 쓰는 이름표에서 온다 (두 화면이 이름표로 그리는 것은 tests/credit-field-names.test.ts)
+  const fieldOf: Record<string, Record<string, keyof typeof CREDIT_FIELDS>> = {
+    졸업기준: { 졸업학점: 'totalCredits', 교양학점: 'generalCredits', 전공학점: 'primaryMajorCredits', 전공핵심: 'primaryMajorRequiredMin' },
+    취득학점: {
+      졸업학점: 'earnedTotalCredits',
+      교양학점: 'earnedGeneralCredits',
+      전공학점: 'earnedPrimaryMajorCredits',
+      전공핵심: 'earnedPrimaryMajorRequiredCredits',
+    },
+  };
+  assert.deepEqual(
+    guideCreditMapping.map((group) => [group.portal, group.app]),
+    [
+      ['졸업기준', CREDIT_GROUP_TITLES.requirement],
+      ['취득학점', CREDIT_GROUP_TITLES.earned],
+    ],
+  );
   for (const group of guideCreditMapping) {
-    if (!onboarding.has(group.onboarding)) missing.push(`묶음 ${group.onboarding} @ 초기 설정`);
-    if (!form.has(group.form)) missing.push(`묶음 ${group.form} @ 요건 수정`);
-    for (const row of group.rows) {
-      if (!onboarding.has(row.onboarding)) missing.push(`${row.onboarding} @ 초기 설정`);
-      if (!form.has(row.form)) missing.push(`${row.form} @ 요건 수정`);
-    }
+    assert.equal(group.app, CREDIT_GROUP_TITLES[group.group]);
+    assert.deepEqual(
+      group.rows.map((row) => [row.portal, row.field, row.app]),
+      group.rows.map((row) => [row.portal, fieldOf[group.portal][row.portal], CREDIT_FIELDS[fieldOf[group.portal][row.portal]].label]),
+      `${group.portal} 묶음의 행 → 앱 칸`,
+    );
+    for (const row of group.rows) assert.equal(CREDIT_FIELDS[row.field].group, group.group, `${row.field} 는 ${group.app} 묶음의 칸이다`);
   }
-  assert.deepEqual(missing, []);
+  // 글자로도: 졸업 기준의 전공핵심은 '(최소)'가 붙는다
+  assert.deepEqual(
+    guideCreditMapping.map((group) => group.rows.map((row) => row.app)),
+    [
+      ['졸업학점', '교양학점', '전공학점', '전공핵심 (최소)'],
+      ['졸업학점', '교양학점', '전공학점', '전공핵심'],
+    ],
+  );
 
-  // 렌더한 표: 머리 한 줄 + 데이터 행마다 (번호 · 포털 · 초기 설정 · 요건 수정)
+  // 렌더한 표: 머리 한 줄(포털 · 앱) + 데이터 행마다 (번호 · 포털 · 앱). 열은 둘이다
   const tables = [...html.matchAll(/<table[^>]*>(.*?)<\/table>/g)].map((m) => m[1]);
   assert.equal(tables.length, guideCreditMapping.length);
   guideCreditMapping.forEach((group, index) => {
-    const rows = [...tables[index].matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map((m) => textOf(m[1]));
-    assert.deepEqual(rows, [
-      `포털 ${group.portal} 초기 설정 ${group.onboarding} 요건 수정 ${group.form}`,
-      ...group.rows.map((row) => `${row.mark} ${row.portal} ${row.onboarding} ${row.form}`),
+    const trs = [...tables[index].matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map((m) => m[1]);
+    assert.deepEqual(trs.map(textOf), [
+      `포털 ${group.portal} 앱 ${group.app}`,
+      ...group.rows.map((row) => `${row.mark} ${row.portal} ${row.app}`),
     ]);
+    for (const tr of trs) assert.equal(tr.match(/<t[hd][\s>]/g)?.length, 2, '열은 포털 · 앱 둘');
+    assert.equal(tables[index].match(/<col\b/g)?.length, 2);
   });
 });
 

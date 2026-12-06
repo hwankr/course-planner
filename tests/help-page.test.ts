@@ -128,6 +128,8 @@ const MOBILE_VIEW = 'src/app/(dashboard)/planner/_components/MobileSemesterView.
 const CATALOG = 'src/components/features/CourseCatalog.tsx';
 const SUMMARY = 'src/components/features/RequirementsSummary.tsx';
 const BANNER = 'src/components/features/CurrentSemesterBanner.tsx';
+/** 초기 설정 · 요건 수정의 칸 묶음 제목 · 칸 이름은 이름표 모듈에 있다 (두 화면이 이 모듈로 그리는 것은 tests/credit-field-names.test.ts 가 확인한다) */
+const CREDIT_NAMES = 'src/lib/creditFieldNames.ts';
 const nameSources: Record<string, string[]> = {
   '초기 설정': [ONBOARDING],
   학과: [ONBOARDING],
@@ -137,7 +139,8 @@ const nameSources: Record<string, string[]> = {
   다음: [ONBOARDING],
   '졸업 요건 설정': [ONBOARDING],
   '기준 연도': [ONBOARDING],
-  '취득 학점': [ONBOARDING],
+  '졸업 기준': [CREDIT_NAMES],
+  '기이수 학점': [CREDIT_NAMES],
   완료: [ONBOARDING],
   '요건 수정': [SUMMARY],
   '수강 계획': ['src/app/(dashboard)/menu/_lib/navigation.ts'],
