@@ -55,14 +55,19 @@ const BADGE_POSITION: Record<HelpBadgePlacement, { left: string; top: string }> 
   b: { left: 'calc(-1 * var(--ring))', top: 'calc(100% + var(--ring))' },
 };
 
+/** 어두운 바탕(포털의 남색 · 파란 메뉴 띠)에서도 테두리가 보이게 안팎에 두르는 1.5px 흰 테 */
+const RING_HALO = 'shadow-[0_0_0_1.5px_var(--color-surface),inset_0_0_0_1.5px_var(--color-surface)]';
+
 /** 강조: 대상을 두르는 2px Accent 테두리 + 번호 칸 (imageWidth: 찍은 화면의 폭, CSS px) */
 function MarkLayer({
   marks,
   imageWidth,
+  halo = false,
   className,
 }: {
   marks: readonly HelpFigureMark[];
   imageWidth: number;
+  halo?: boolean;
   className?: string;
 }) {
   if (marks.length === 0) return null;
@@ -81,7 +86,7 @@ function MarkLayer({
         >
           <span
             data-mark-ring
-            className="absolute rounded-[6px] border-2 border-accent"
+            className={cn('absolute rounded-[6px] border-2 border-accent', halo && RING_HALO)}
             style={{ inset: 'calc(-1 * var(--ring))' }}
           />
           <span
@@ -113,13 +118,15 @@ const PAN_KEYS: Record<string, [number, number]> = {
 interface ZoomDialogProps {
   data: HelpFigureData;
   density: number;
+  halo: boolean;
+  zoomMax: number;
   alt: string;
   caption: React.ReactNode;
   onClose: () => void;
 }
 
 /** 확대 화면. 화면에 맞추기(처음) ↔ 원본 크기(끌기 · 밀기 · 화살표 키로 이동) */
-function ZoomDialog({ data, density, alt, caption, onClose }: ZoomDialogProps) {
+function ZoomDialog({ data, density, halo, zoomMax, alt, caption, onClose }: ZoomDialogProps) {
   const titleId = useId();
   const hintId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -137,7 +144,7 @@ function ZoomDialog({ data, density, alt, caption, onClose }: ZoomDialogProps) {
   // 원본 크기(CSS px): 그림의 픽셀을 화면 픽셀 하나에 하나씩. 고밀도 화면에서는 찍은 화면의 크기보다 작아지지 않게 한다
   const actualWidth = data.width / Math.min(density, Math.max(pixelRatio, 1));
   const actualHeight = (actualWidth * data.height) / data.width;
-  // 화면에 맞춘 크기가 이미 원본 크기면 바꿀 것이 없다
+  // 화면에 맞춘 크기가 이미 원본 크기(이상)면 바꿀 것이 없다 — 화면에 맞추기는 원본의 zoomMax 배까지 키운다
   const canZoom = !!stage && (actualWidth > stage.width + 1 || actualHeight > stage.height + 1);
   const showActual = actual && canZoom;
 
@@ -287,7 +294,7 @@ function ZoomDialog({ data, density, alt, caption, onClose }: ZoomDialogProps) {
         draggable={false}
         className="block h-auto w-full rounded-[8px] bg-surface select-none"
       />
-      <MarkLayer marks={data.marks} imageWidth={data.width / density} />
+      <MarkLayer marks={data.marks} imageWidth={data.width / density} halo={halo} />
     </div>
   );
 
@@ -360,7 +367,7 @@ function ZoomDialog({ data, density, alt, caption, onClose }: ZoomDialogProps) {
           <div className="flex h-full w-full items-center justify-center [container-type:size]">
             <div
               style={{
-                width: `min(100cqw, calc(100cqh * ${data.width / data.height}), ${actualWidth}px)`,
+                width: `min(100cqw, calc(100cqh * ${data.width / data.height}), ${actualWidth * zoomMax}px)`,
               }}
             >
               {image}
@@ -388,6 +395,10 @@ interface HelpFigureProps {
   caption: string;
   /** PNG 픽셀 ÷ 화면 크기. 앱 캡처는 2, 포털 사진은 1 */
   density?: number;
+  /** 강조 테두리 안팎에 흰 테 — 바탕이 어두운 사진(포털)에서 켠다 */
+  halo?: boolean;
+  /** 확대 화면에서 화면에 맞출 때 원본 크기의 몇 배까지 키우는가 (본문에서 이미 원본 크기인 작은 사진은 2) */
+  zoomMax?: number;
   className?: string;
 }
 
@@ -395,7 +406,16 @@ const SIZES = '(min-width: 1024px) 808px, 100vw';
 const IMAGE_CLASS = 'block h-auto w-full rounded-[8px] bg-surface ring-1 ring-line';
 
 /** 도움말 그림 (틀 · 강조 · 설명 · 확대) */
-export function HelpFigure({ figure, mobile, alt, caption, density = 2, className }: HelpFigureProps) {
+export function HelpFigure({
+  figure,
+  mobile,
+  alt,
+  caption,
+  density = 2,
+  halo = false,
+  zoomMax = 1,
+  className,
+}: HelpFigureProps) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const captionId = useId();
@@ -443,11 +463,11 @@ export function HelpFigure({ figure, mobile, alt, caption, density = 2, classNam
         )}
         {mobile ? (
           <>
-            <MarkLayer marks={mobile.marks} imageWidth={mobile.width / density} className="md:hidden" />
-            <MarkLayer marks={figure.marks} imageWidth={figure.width / density} className="max-md:hidden" />
+            <MarkLayer marks={mobile.marks} imageWidth={mobile.width / density} halo={halo} className="md:hidden" />
+            <MarkLayer marks={figure.marks} imageWidth={figure.width / density} halo={halo} className="max-md:hidden" />
           </>
         ) : (
-          <MarkLayer marks={figure.marks} imageWidth={figure.width / density} />
+          <MarkLayer marks={figure.marks} imageWidth={figure.width / density} halo={halo} />
         )}
       </div>
 
@@ -475,7 +495,9 @@ export function HelpFigure({ figure, mobile, alt, caption, density = 2, classNam
         </span>
       </figcaption>
 
-      {open && <ZoomDialog data={current} density={density} alt={alt} caption={caption} onClose={close} />}
+      {open && (
+        <ZoomDialog data={current} density={density} halo={halo} zoomMax={zoomMax} alt={alt} caption={caption} onClose={close} />
+      )}
     </figure>
   );
 }
