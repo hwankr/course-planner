@@ -1,41 +1,52 @@
-import Link from 'next/link';
-import ZoomableImage from '@/components/ui/ZoomableImage';
 import { StatusGlyph } from '@/components/ui/StatusChip';
-import { HelpToc, type HelpTocItem } from './_components/HelpToc';
+import { HelpToc } from './_components/HelpToc';
 import { HelpLegend } from './_components/HelpLegend';
+import { HelpFigure } from './_components/HelpFigure';
+import { helpFigures } from './_components/helpFigures';
+import { helpSectionLabel, helpSections } from './_components/helpSections';
 import {
   ArrowButtonLink,
   ArrowLink,
   BackLink,
   HelpDefinitionList,
-  HelpFigures,
   HelpSection,
   HelpSteps,
+  HelpSubheading,
   HelpText,
-  StepText,
+  HelpUi,
 } from './_components/HelpParts';
 
-// v2 Help 아트보드: 머리(제목 · 설명) → [목차 패널 | 본문 두 열(시작하기 · 수강 계획 세우기 | 졸업요건 · 통계 · 프로필 · 문의)].
-// 1024 미만은 목차가 본문 위 한 줄, 본문 두 열은 폭이 모자라면 한 열로 쌓인다.
-
-const tocItems: HelpTocItem[] = [
-  { id: 'h-start', label: '시작하기' },
-  { id: 'h-plan', label: '수강 계획 세우기' },
-  { id: 'h-req', label: '졸업요건 추적' },
-  { id: 'h-stats', label: '학과 통계' },
-  { id: 'h-profile', label: '프로필 관리' },
-  { id: 'h-contact', label: '문의' },
-];
+// 도움말: 머리(제목 · 설명) → [목차 | 본문 한 열(최대 880)]. 1024 미만은 목차가 본문 위 '목차' 토글.
+// 단계 하나 = 동작 하나, 그림의 강조 번호와 같은 번호. 그림은 설명하는 단계 바로 아래.
+// 그림 크기 · 강조 자리는 캡처 스크립트가 만든 helpFigures 에서 읽는다.
 
 const memberComparison = [
-  { title: '비회원', rows: ['바로 사용 가능', '브라우저에만 저장', '통계 공유 불가'], member: false },
-  { title: '회원', rows: ['Google 로그인', '모든 기기에서 동기화', '학과 통계에 반영 · 열람 가능'], member: true },
+  {
+    title: '비회원',
+    member: false,
+    rows: [
+      { text: '로그인 없이 바로 사용', available: true },
+      { text: '이 브라우저에만 저장', available: true },
+      { text: '학과 통계에 반영 안 됨', available: false },
+      { text: '익명 계획 열람 · 내보내기 안 됨', available: false },
+    ],
+  },
+  {
+    title: '회원',
+    member: true,
+    rows: [
+      { text: 'Google 계정 · 이메일로 로그인', available: true },
+      { text: '모든 기기에서 동기화', available: true },
+      { text: '학과 통계에 익명으로 반영', available: true },
+      { text: '익명 계획 열람 · 내보내기', available: true },
+    ],
+  },
 ];
 
 /** 시작하기: 비회원 · 회원 비교 카드 (1px Line strong / 회원은 1.5px Accent, 둥글기 12) */
 function MemberComparison() {
   return (
-    <div className="mt-[18px] grid grid-cols-[repeat(auto-fit,minmax(min(180px,100%),1fr))] gap-3">
+    <div className="mt-[18px] grid grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] gap-3">
       {memberComparison.map((column) => (
         <div
           key={column.title}
@@ -48,25 +59,22 @@ function MemberComparison() {
             {column.title}
           </h3>
           <ul className="m-0 list-none p-0">
-            {column.rows.map((row, index) => {
-              const unavailable = !column.member && index === column.rows.length - 1;
-              return (
-                <li
-                  key={row}
-                  className={
-                    'flex min-h-10 items-center gap-2.5 py-1 text-[15px] leading-[21px] ' +
-                    (unavailable ? 'text-ink-2' : 'text-ink')
-                  }
-                >
-                  {unavailable ? (
-                    <span aria-hidden="true" className="h-0.5 w-3.5 shrink-0 rounded-[1px] bg-control" />
-                  ) : (
-                    <StatusGlyph status="completed" className="text-accent" />
-                  )}
-                  {row}
-                </li>
-              );
-            })}
+            {column.rows.map((row) => (
+              <li
+                key={row.text}
+                className={
+                  'flex min-h-10 items-center gap-2.5 py-1 text-[15px] leading-[21px] ' +
+                  (row.available ? 'text-ink' : 'text-ink-2')
+                }
+              >
+                {row.available ? (
+                  <StatusGlyph status="completed" className="text-accent" />
+                ) : (
+                  <span aria-hidden="true" className="h-0.5 w-3.5 shrink-0 rounded-[1px] bg-control" />
+                )}
+                {row.text}
+              </li>
+            ))}
           </ul>
         </div>
       ))}
@@ -77,162 +85,284 @@ function MemberComparison() {
 export default function HelpPage() {
   return (
     // md 미만은 상단바(52)가 위에, 하단 탭(84)이 아래에 떠 있다 — 키보드 포커스로 화면에 들어오는 링크 · 버튼(목차 · 본문 ·
-    // 확대 이미지)이 그 밑에 멈추지 않게 위 64(섹션 앵커가 멈추는 자리와 같음) · 아래 96 을 비워 둔다. 앵커 이동은 섹션 기준이라 그대로.
+    // 그림)이 그 밑에 멈추지 않게 위 64(섹션 앵커가 멈추는 자리와 같음) · 아래 96 을 비워 둔다. 앵커 이동은 섹션 기준이라 그대로.
     <div className="flex flex-col gap-3 max-md:[&_:is(a,button)]:scroll-mt-16 max-md:[&_:is(a,button)]:scroll-mb-24 md:gap-5">
       <div className="flex flex-col gap-1.5 max-md:px-1">
-        <BackLink href="/planner">플래너로 돌아가기</BackLink>
+        <BackLink href="/planner">수강 계획으로 돌아가기</BackLink>
         {/* md 미만은 상단바가 제목을 보여준다 */}
         <h1 className="m-0 hidden text-[24px] leading-8 font-bold tracking-[-0.02em] text-ink md:block">
           YU 수강 플래너 사용 가이드
         </h1>
-        <p className="m-0 max-w-[60ch] text-[15px] leading-[23px] text-ink-2">
-          처음 쓰는 분을 위한 안내예요. 궁금한 점이 남으면{' '}
-          <Link
-            href="/help/feedback"
-            className="font-semibold text-accent underline underline-offset-[3px] hover:text-accent-hover"
-          >
+        {/* 문의 링크는 문장 밖 한 줄 (누르는 자리 44px) — 넓으면 설명 옆, 좁으면 아래 */}
+        <div className="flex flex-wrap items-center gap-x-4">
+          <p className="m-0 text-[15px] leading-[23px] text-ink-2">처음 쓰는 분을 위한 안내예요.</p>
+          <ArrowLink href="/help/feedback" className="text-[14px]">
             문의 및 건의
-          </Link>
-          로 보내주세요.
-        </p>
+          </ArrowLink>
+        </div>
       </div>
 
-      <div className="flex max-w-[1632px] flex-wrap items-start gap-3 md:gap-5">
-        <HelpToc items={tocItems} />
+      <div className="flex max-w-[1132px] flex-wrap items-start gap-3 md:gap-5">
+        <HelpToc items={[...helpSections]} />
 
-        <div className="flex min-w-0 flex-[999_1_480px] flex-wrap items-start gap-3 md:gap-5">
-          <div className="flex min-w-0 flex-[1_1_420px] flex-col gap-3 md:gap-5">
-            <HelpSection id="h-start" title="시작하기">
-              <HelpText>
-                비회원으로 바로 써볼 수도 있고, Google 계정으로 로그인하면 데이터가 서버에 저장돼요.
-              </HelpText>
-              <MemberComparison />
-              <HelpText className="mt-5">
-                처음 사용 시 학과 선택과 졸업요건 입력 과정을 안내합니다. 졸업요건은 언제든 수정할 수 있으니 정확하지
-                않아도 괜찮습니다.
-              </HelpText>
-              <HelpFigures>
-                <ZoomableImage
-                  src="/help/onboarding-screen.png"
-                  alt="초기 설정 1단계 — 컴퓨터공학과 선택과 입학연도 입력"
-                  width={1344}
-                  height={1192}
-                />
-              </HelpFigures>
-            </HelpSection>
+        <div className="flex min-w-0 max-w-[880px] flex-[999_1_480px] flex-col gap-3 md:gap-5">
+          <HelpSection id="h-start" title={helpSectionLabel('h-start')}>
+            <MemberComparison />
 
-            <HelpSection id="h-plan" title="수강 계획 세우기">
-              <HelpText>
-                수강 플래너에서는 학기마다 과목을 배치하여 졸업까지의 수강 계획을 세울 수 있습니다.
-              </HelpText>
-              <HelpSteps
-                steps={[
-                  <StepText key="add-semester" title="학기 추가">
-                    1–4학년의 1·2학기는 처음부터 있어요. 4학년 뒤에 학기가 더 필요하면 &apos;학기 추가&apos;(모바일은 전체
-                    학기 보기에서)를 눌러 5·6학년 학기를 넣으세요.
-                  </StepText>,
-                  <StepText key="select-semester" title="학기 선택">
-                    학기 이름을 누르면(모바일은 학년·학기를 고르면) 선택돼요. 과목은 선택된 학기에 추가됩니다.
-                  </StepText>,
-                  <StepText key="add-course" title="과목 담기">
-                    과목 리스트에서 검색하고 + 를 누르거나, 학기로 끌어다 놓으세요.
-                  </StepText>,
-                  <StepText key="status" title="과목 상태">
-                    수강 중인 학기를 고르면 앞 학기는 이수, 뒤 학기는 예정이 돼요. 학점을 못 받은 과목은 지난 학기에서 미이수로 바꿔요.
-                  </StepText>,
-                ]}
-              />
+            <HelpSubheading>초기 설정</HelpSubheading>
+            <HelpText>
+              처음 들어오면 <HelpUi>초기 설정</HelpUi> 화면이 열려요.
+            </HelpText>
+            <HelpSteps
+              steps={[
+                <>
+                  <HelpUi>학과</HelpUi>와 <HelpUi>입학연도</HelpUi>를 입력해요.
+                </>,
+                <>
+                  <HelpUi>수강 중인 학기</HelpUi>가 맞는지 확인해요.
+                </>,
+                <>
+                  복수전공이나 부전공이 있으면 <HelpUi>복수전공 / 부전공</HelpUi>에서 추가하고, 새로 생긴 칸에서 그 학과도
+                  골라요.
+                </>,
+                <>
+                  <HelpUi>다음</HelpUi>을 눌러요.
+                </>,
+              ]}
+            />
+            <HelpFigure
+              figure={helpFigures['onboarding-step1']}
+              mobile={helpFigures['onboarding-step1-mobile']}
+              alt="초기 설정 1단계: 학과, 입학연도, 수강 중인 학기, 복수전공 / 부전공 입력 칸과 다음 버튼"
+              caption="초기 설정 1단계"
+            />
+            <HelpSteps
+              start={5}
+              steps={[
+                <>
+                  <HelpUi>졸업 요건 설정</HelpUi>에서 <HelpUi>기준 연도</HelpUi>를 확인해요. 채워진 기준 학점을 포털에서
+                  조회한 값과 맞춰 보고, 다르면 직접 고쳐요.
+                </>,
+                <>
+                  <HelpUi>취득 학점</HelpUi>에 성적표의 이수 학점을 넣어요.
+                </>,
+                <>
+                  <HelpUi>완료</HelpUi>를 눌러요.
+                </>,
+              ]}
+            />
+            <HelpText className="mt-2">
+              졸업 요건은 나중에 <HelpUi>요건 수정</HelpUi>에서 고칠 수 있어요.
+            </HelpText>
+            <ArrowLink href="/help/graduation-guide" className="mt-1">
+              영남대학교 포털에서 졸업요건 조회하는 방법
+            </ArrowLink>
+          </HelpSection>
+
+          <HelpSection id="h-plan" title={helpSectionLabel('h-plan')}>
+            <HelpText>
+              <HelpUi>수강 계획</HelpUi> 화면에서 학기마다 과목을 담아요. 1–4학년 1·2학기는 처음부터 있고, 그 뒤
+              학기는 <HelpUi>학기 추가</HelpUi>로 넣어요. 모바일은 <HelpUi>전체 학기 보기</HelpUi>에 있어요.
+            </HelpText>
+
+            <HelpSubheading>과목 담기</HelpSubheading>
+            <HelpSteps
+              steps={[
+                <>과목을 넣을 학기 이름을 눌러요. 모바일은 학년과 학기를 골라요.</>,
+                <>
+                  <HelpUi>과목 리스트</HelpUi>에서 과목을 찾아 + 를 눌러요. 모바일은 <HelpUi>과목 추가</HelpUi>를 눌러
+                  목록을 열어요.
+                </>,
+              ]}
+            />
+            <HelpFigure
+              figure={helpFigures['plan-add']}
+              mobile={helpFigures['plan-add-mobile']}
+              alt="수강 계획 화면: 2학년 2학기를 고른 상태와 과목을 담는 버튼"
+              caption="2학년 2학기에 과목 담기"
+            />
+            <HelpDefinitionList
+              rows={[
+                {
+                  term: '옮기기',
+                  detail: (
+                    <>
+                      과목을 다른 학기로 끌어다 놓아요. 모바일은 <HelpUi>전체 학기 보기</HelpUi>에서 과목을 길게 눌러
+                      옮겨요.
+                    </>
+                  ),
+                },
+                {
+                  term: '빼기',
+                  detail: (
+                    <>
+                      과목의 ✕ 나 과목 리스트의 <HelpUi>추가됨</HelpUi>을 눌러요. 데스크톱에서 ✕ 는 과목에 마우스를 올리면
+                      보여요.
+                    </>
+                  ),
+                },
+                {
+                  term: '되돌리기',
+                  detail: (
+                    <>
+                      담은 바로 뒤에 뜨는 알림에서 <HelpUi>실행 취소</HelpUi>를 눌러요.
+                    </>
+                  ),
+                },
+                {
+                  term: '교양 · 자유선택 학점',
+                  detail: (
+                    <>
+                      과목 리스트의 학과 필터를 <HelpUi>공통</HelpUi>으로 바꾸고 학점을 눌러요.
+                    </>
+                  ),
+                },
+                {
+                  term: '목록에 없는 과목',
+                  detail: (
+                    <>
+                      <HelpUi>커스텀 과목 만들기</HelpUi>로 직접 넣어요.
+                    </>
+                  ),
+                },
+                {
+                  term: '학기 비우기 · 삭제',
+                  detail: (
+                    <>
+                      학기 이름 옆 ⋯ 에 있어요. 모바일은 학기 화면 아래에 있어요. <HelpUi>학기 삭제</HelpUi>는 5·6학년
+                      학기만 돼요.
+                    </>
+                  ),
+                },
+                {
+                  term: '이미지로 저장',
+                  detail: (
+                    <>
+                      <HelpUi>내보내기</HelpUi>에서 <HelpUi>PNG 이미지</HelpUi>나 <HelpUi>PDF 문서</HelpUi>를 골라요.
+                      회원만 쓸 수 있어요.
+                    </>
+                  ),
+                },
+              ]}
+            />
+
+            <HelpSubheading>과목 상태</HelpSubheading>
+            <div className="mt-3">
               <HelpLegend />
-              <HelpText className="mt-4">
-                과목은 다른 학기로 끌어다 옮길 수 있고, ✕ 를 누르면 학기에서 빠져요. 목록에 없는 과목은 &apos;커스텀 과목
-                만들기&apos;로 직접 등록할 수 있습니다.
-              </HelpText>
-              <HelpFigures>
-                <ZoomableImage
-                  src="/help/planner-semesters.png"
-                  alt="수강 계획 — 2학년 1·2학기 과목과 이수·수강중·예정 상태"
-                  width={1304}
-                  height={1914}
-                />
-                <ZoomableImage
-                  src="/help/course-catalog.png"
-                  alt="과목 리스트 — 검색, 학과·학년·학기·이수구분 필터와 과목 추가 버튼"
-                  width={616}
-                  height={1600}
-                />
-              </HelpFigures>
-            </HelpSection>
-          </div>
+            </div>
+            <HelpSteps
+              steps={[
+                <>
+                  <HelpUi>수강 중인 학기</HelpUi>를 골라요. 화면 위에 <HelpUi>수강 중인 학기를 골라 주세요</HelpUi>가
+                  보이면 거기서 고르고 <HelpUi>이대로 시작</HelpUi>을 눌러요. 그 앞 학기 과목은 이수, 그 학기는 수강중,
+                  뒤 학기는 예정이 돼요.
+                </>,
+                <>
+                  학점을 받지 못한 과목은 지난 학기에서 상태를 눌러 <HelpUi>미이수</HelpUi>로 바꿔요.
+                </>,
+              ]}
+            />
+            <HelpFigure
+              figure={helpFigures['plan-status']}
+              mobile={helpFigures['plan-status-mobile']}
+              alt="수강 중인 학기 드롭다운과 지난 학기 과목의 상태 메뉴(이수 · 미이수)"
+              caption="수강 중인 학기와 미이수"
+            />
+          </HelpSection>
 
-          <div className="flex min-w-0 flex-[1_1_420px] flex-col gap-3 md:gap-5">
-            <HelpSection id="h-req" title="졸업요건 추적">
-              <HelpText>
-                플래너 상단의 졸업요건 영역에서 카테고리별 이수 현황을 한눈에 확인할 수 있습니다. 진행률 바를 통해 각
-                영역의 달성도를 실시간으로 파악하세요.
-              </HelpText>
-              <HelpDefinitionList
-                rows={[
-                  { term: '전공 · 전공핵심', detail: '전공핵심은 전공 안의 하위 요건 · 전공필수와 별도 분류' },
-                  { term: '교양 · 자유선택', detail: '학과·입학년도별 기준' },
-                  { term: '요건 수정', detail: '기이수 학점과 기준 학점을 직접 입력' },
-                ]}
-              />
-              <div className="flex border-t border-line py-0.5">
-                <ArrowLink href="/help/graduation-guide">영남대학교 포털에서 졸업요건 조회하는 방법</ArrowLink>
-              </div>
-              <HelpFigures>
-                <ZoomableImage
-                  src="/help/requirements-widget.png"
-                  alt="졸업요건 요약 — 남은 학점과 전공·전공핵심·교양·자유선택 이수 현황"
-                  width={1904}
-                  height={628}
-                />
-              </HelpFigures>
-            </HelpSection>
+          <HelpSection id="h-req" title={helpSectionLabel('h-req')}>
+            <HelpText>
+              <HelpUi>수강 계획</HelpUi> 화면 위 요약에서 졸업까지 남은 학점을 봐요. 남은 학점은 이수한 학점만 세고,
+              담은 과목까지 더한 비율은 <HelpUi>계획 반영 시</HelpUi>에 보여요.
+            </HelpText>
+            <HelpSteps
+              steps={[
+                <>
+                  <HelpUi>요건 수정</HelpUi>을 눌러 기준 학점과 기이수 학점을 고쳐요. 모바일은 연필 모양 버튼이에요.
+                </>,
+              ]}
+            />
+            <HelpFigure
+              figure={helpFigures['requirements-summary']}
+              mobile={helpFigures['requirements-summary-mobile']}
+              alt="졸업 요건 요약: 졸업까지 남은 학점, 전공 · 교양 · 자유선택 진행 막대와 요건 수정 버튼"
+              caption="졸업 요건 요약"
+            />
+            <HelpDefinitionList
+              rows={[
+                { term: '전공핵심', detail: '전공 학점 중 전공핵심으로 채워야 하는 최소 학점이에요.' },
+                { term: '자유선택', detail: '졸업학점에서 전공(복수전공 · 부전공 포함) · 교양 학점을 뺀 나머지예요.' },
+                { term: '기이수 학점', detail: '성적표에 이미 있는 학점이에요.' },
+                {
+                  term: '기이수에 반영된 마지막 학기',
+                  detail: '이 학기까지 계획에서 이수인 과목은 기이수 학점에 들어 있다고 보고 두 번 세지 않아요.',
+                },
+              ]}
+            />
+            <div className="flex border-t border-line py-0.5">
+              <ArrowLink href="/help/graduation-guide">영남대학교 포털에서 졸업요건 조회하는 방법</ArrowLink>
+            </div>
+          </HelpSection>
 
-            <HelpSection id="h-stats" title="학과 통계">
-              <HelpText>
-                같은 학과 학생들이 많이 담은 과목을 이수구분과 학기별로 볼 수 있어요. 비율은 해당 학과 전체 가입자 중 그
-                과목을 담은 학생의 비율이에요(빈 계획 포함).
-              </HelpText>
-              <HelpText>
-                회원으로 로그인하면 익명 수강계획 열람에서 다른 학생의 학기별 계획을 참고할 수 있어요. 내 계획도 익명으로
-                학과 통계에 반영되고, 학기별 평균 수강 현황도 볼 수 있습니다.
-              </HelpText>
-              <HelpFigures>
-                <ZoomableImage
-                  src="/help/statistics-ranking.png"
-                  alt="학과 통계 — 학기·이수구분 필터와 인기 과목 순위"
-                  width={1904}
-                  height={1316}
-                />
-                <ZoomableImage
-                  src="/help/statistics-overview.png"
-                  alt="학과 통계 — 학기별 평균 수강 현황과 익명 수강계획 목록"
-                  width={1904}
-                  height={1244}
-                />
-              </HelpFigures>
-            </HelpSection>
+          <HelpSection id="h-stats" title={helpSectionLabel('h-stats')}>
+            <HelpText>같은 학과 학생들이 많이 담은 과목을 이수구분 · 학기별로 봐요.</HelpText>
+            <HelpFigure
+              figure={helpFigures['statistics-popular']}
+              mobile={helpFigures['statistics-popular-mobile']}
+              alt="학과 통계의 인기 과목: 이수구분 필터와 과목별 담은 학생 비율"
+              caption="인기 과목"
+            />
+            <HelpText className="mt-5">
+              회원은 <HelpUi>익명 수강계획 열람</HelpUi>에서 다른 학생의 학기별 계획을 볼 수 있어요. 내 계획도 이름
+              없이 통계에 들어가요.
+            </HelpText>
+          </HelpSection>
 
-            <HelpSection id="h-profile" title="프로필 관리">
-              <HelpText>
-                학과와 커리큘럼 연도를 설정하면 과목 리스트와 졸업 요건이 내 학과 기준으로 바뀝니다. 복수전공·부전공을
-                설정하면 두 번째 전공 트랙이 요건에 추가돼요.
-              </HelpText>
-              <HelpText>비회원에서 회원으로 전환하려면 Google 로그인을 진행하세요.</HelpText>
-            </HelpSection>
+          <HelpSection id="h-profile" title={helpSectionLabel('h-profile')}>
+            <HelpDefinitionList
+              className="mt-2"
+              rows={[
+                {
+                  term: '학과 · 커리큘럼 연도',
+                  detail: (
+                    <>
+                      바꾸면 과목 리스트가 그에 맞게 바뀌어요. 졸업 요건 학점은 저절로 다 맞춰지지 않으니{' '}
+                      <HelpUi>요건 수정</HelpUi>에서 확인해요.
+                    </>
+                  ),
+                },
+                {
+                  term: '복수전공 · 부전공',
+                  detail: (
+                    <>
+                      <HelpUi>전공 설정</HelpUi>에서 넣으면 졸업 요건에 두 번째 전공이 생겨요. 학점은{' '}
+                      <HelpUi>요건 수정</HelpUi>에서 확인해요.
+                    </>
+                  ),
+                },
+                {
+                  term: '비회원 계획 옮기기',
+                  detail: (
+                    <>
+                      같은 브라우저에 비회원으로 담은 과목이 있으면, 로그인해 초기 설정을 마친 뒤 가져올지 물어봐요.
+                      회원 계획에 과목이 이미 있으면 묻지 않을 수 있어요. <HelpUi>가져오기</HelpUi>를 누르면 학기와
+                      과목이 옮겨져요.
+                    </>
+                  ),
+                },
+              ]}
+            />
+          </HelpSection>
 
-            <HelpSection id="h-contact" title="문의">
-              <HelpText>버그, 빠진 과목, 잘못된 졸업 요건을 발견하면 알려주세요.</HelpText>
-              <ArrowButtonLink href="/help/feedback" className="mt-4">
-                문의 및 건의 보내기
-              </ArrowButtonLink>
-            </HelpSection>
-          </div>
+          <HelpSection id="h-contact" title={helpSectionLabel('h-contact')}>
+            <HelpText>버그, 빠진 과목, 잘못된 졸업 요건을 발견하면 알려 주세요.</HelpText>
+            <ArrowButtonLink href="/help/feedback" className="mt-4">
+              문의 및 건의 보내기
+            </ArrowButtonLink>
+          </HelpSection>
 
-          <nav aria-label="다른 페이지로 이동" className="flex basis-full flex-wrap gap-x-6 max-md:px-1">
-            <BackLink href="/planner">플래너로 이동</BackLink>
+          <nav aria-label="다른 페이지로 이동" className="flex flex-wrap gap-x-6 max-md:px-1">
+            <BackLink href="/planner">수강 계획으로 이동</BackLink>
             <ArrowLink href="/help/graduation-guide" className="text-[14px]">
               졸업요건 조회 가이드
             </ArrowLink>

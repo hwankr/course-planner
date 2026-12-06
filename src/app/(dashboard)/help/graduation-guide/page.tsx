@@ -1,5 +1,5 @@
-import ZoomableImage from '@/components/ui/ZoomableImage';
-import { ArrowLink, BackLink, HelpFigures, HelpSection, HelpSteps, HelpText } from '../_components/HelpParts';
+import { HelpFigure } from '../_components/HelpFigure';
+import { ArrowLink, BackLink, HelpSection, HelpSteps, HelpText } from '../_components/HelpParts';
 
 // 졸업요건 조회 가이드: 전용 아트보드가 없어 Help 아트보드의 언어(머리 · 흰 섹션 패널 · 28px 번호 단계 · 이름/설명 행)로 그린다.
 // 단계 순서대로 읽는 글이라 한 열(최대 880)로 쌓는다.
@@ -94,29 +94,24 @@ export default function GraduationGuidePage() {
       {flowSections.map((section) => (
         <HelpSection key={section.id} id={section.id} title={<StepTitle badge={section.badge}>{section.title}</StepTitle>}>
           <HelpSteps steps={section.steps} />
-          <HelpFigures>
-            <ZoomableImage
-              src={section.imageSrc}
-              alt={section.imageAlt}
-              width={section.imageWidth}
-              height={section.imageHeight}
-              sizes="(max-width: 768px) 100vw, 880px"
-            />
-          </HelpFigures>
+          {/* 포털 사진은 화면 크기 그대로(density 1) · 강조 없음 */}
+          <HelpFigure
+            figure={{ src: section.imageSrc, width: section.imageWidth, height: section.imageHeight, marks: [] }}
+            density={1}
+            alt={section.imageAlt}
+            caption={section.imageAlt}
+          />
         </HelpSection>
       ))}
 
       <HelpSection id="audit-check" title={<StepTitle badge="STEP 3">졸업모의사정에서 확인할 항목</StepTitle>}>
         <HelpText>졸업모의사정 화면에서 기준값과 취득값을 동시에 보며 항목별 충족 여부를 점검하세요.</HelpText>
-        <HelpFigures>
-          <ZoomableImage
-            src="/help/yu-graduation-audit-highlight.png"
-            alt="종합정보시스템 학적관리의 졸업모의사정 화면"
-            width={1425}
-            height={436}
-            sizes="(max-width: 768px) 100vw, 880px"
-          />
-        </HelpFigures>
+        <HelpFigure
+          figure={{ src: '/help/yu-graduation-audit-highlight.png', width: 1425, height: 436, marks: [] }}
+          density={1}
+          alt="종합정보시스템 학적관리의 졸업모의사정 화면"
+          caption="종합정보시스템 학적관리의 졸업모의사정 화면"
+        />
         <dl className="m-0 mt-5 flex flex-col">
           {auditCheckItems.map((item) => (
             <div key={item.title} className="flex min-h-[52px] flex-col justify-center gap-0.5 border-t border-line py-2.5">

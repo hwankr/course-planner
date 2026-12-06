@@ -47,17 +47,20 @@ export function HelpText({ children, className }: { children: React.ReactNode; c
   );
 }
 
-/** 번호 단계: 28px 번호 칸(1.5px Ink, 둥글기 8, 14/700) + 본문 15/24, 행 위아래 14 · 위 1px Line */
-export function HelpSteps({ steps, className }: { steps: React.ReactNode[]; className?: string }) {
+/**
+ * 번호 단계: 28px 번호 칸(1.5px Ink, 둥글기 8, 14/700) + 본문 15/24, 행 위아래 14 · 위 1px Line.
+ * 한 단계 = 한 동작. 그림의 강조 번호와 같은 번호를 쓴다. start: 그림을 사이에 두고 이어지는 목록의 첫 번호.
+ */
+export function HelpSteps({ steps, start = 1, className }: { steps: React.ReactNode[]; start?: number; className?: string }) {
   return (
-    <ol className={cn('m-0 mt-4 flex list-none flex-col p-0', className)}>
+    <ol start={start} className={cn('m-0 mt-4 flex list-none flex-col p-0', className)}>
       {steps.map((step, index) => (
         <li key={index} className="flex items-start gap-3.5 border-t border-line py-3.5">
           <span
             aria-hidden="true"
             className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border-[1.5px] border-ink bg-surface text-[14px] font-bold text-ink"
           >
-            {index + 1}
+            {start + index}
           </span>
           <span className="min-w-0 pt-0.5 text-[15px] leading-6 [overflow-wrap:anywhere] text-ink">{step}</span>
         </li>
@@ -66,26 +69,33 @@ export function HelpSteps({ steps, className }: { steps: React.ReactNode[]; clas
   );
 }
 
-/** 이름 — 설명 형식의 단계 본문 */
-export function StepText({ title, children }: { title: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <>
-      <span className="font-bold">{title}</span> — {children}
-    </>
-  );
+/** 섹션 안의 소제목 (16/24 700, 위 28) */
+export function HelpSubheading({ children }: { children: React.ReactNode }) {
+  return <h3 className="m-0 mt-7 text-[16px] leading-6 font-bold tracking-[-0.01em] text-ink">{children}</h3>;
 }
 
-/** 이름 · 설명 행 (min 48, 위 1px Line): 왼쪽 15/600 · 오른쪽 14 Ink 2, 좁으면 줄바꿈 */
-export function HelpDefinitionList({ rows }: { rows: { term: React.ReactNode; detail: React.ReactNode }[] }) {
+/** 화면에 적힌 이름(메뉴 · 버튼 · 라벨)을 글자 그대로 쓸 때 — 본문보다 진하게 */
+export function HelpUi({ children }: { children: string }) {
+  return <b className="font-semibold text-ink">{children}</b>;
+}
+
+/** 이름 · 설명 행 (위 1px Line, 위아래 12): 이름 15/600 · 설명 14/22 Ink 2 — 모바일은 이름 아래 설명, 768 이상은 이름 칸 168 옆 */
+export function HelpDefinitionList({
+  rows,
+  className,
+}: {
+  rows: { term: React.ReactNode; detail: React.ReactNode }[];
+  className?: string;
+}) {
   return (
-    <dl className="m-0 mt-4 flex flex-col">
+    <dl className={cn('m-0 mt-5 flex flex-col', className)}>
       {rows.map((row, index) => (
         <div
           key={index}
-          className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-line py-1.5"
+          className="grid gap-x-4 gap-y-1 border-t border-line py-3 md:grid-cols-[168px_minmax(0,1fr)]"
         >
-          <dt className="text-[15px] font-semibold text-ink">{row.term}</dt>
-          <dd className="m-0 text-[14px] leading-5 text-ink-2">{row.detail}</dd>
+          <dt className="text-[15px] leading-[22px] font-semibold text-ink">{row.term}</dt>
+          <dd className="m-0 max-w-[68ch] text-[14px] leading-[22px] text-pretty text-ink-2">{row.detail}</dd>
         </div>
       ))}
     </dl>
@@ -141,9 +151,4 @@ export function BackLink({ href, children, className }: { href: string; children
       {children}
     </Link>
   );
-}
-
-/** 스크린샷 묶음 */
-export function HelpFigures({ children }: { children: React.ReactNode }) {
-  return <div className="mt-5 flex flex-col gap-4">{children}</div>;
 }
