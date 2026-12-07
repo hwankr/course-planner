@@ -9,6 +9,7 @@ import { CATEGORY_CODES, CATEGORY_NAMES, CATEGORY_ORDER, CategoryDot, FilterChip
 import { usePlanStore } from '@/stores/planStore';
 import { semesterPosition } from '@/lib/currentSemester';
 import { cn } from '@/lib/utils';
+import type { Grade } from '@/lib/grades';
 import type { CurrentSemester, Term } from '@/types';
 import {
   TERMS,
@@ -40,7 +41,8 @@ interface PlannerRoadmapProps {
   /** 학기 삭제 — 5·6학년 학기만 (1–4학년 기본 학기는 삭제가 없다) */
   onDeleteSemester: (year: number, term: Term) => void;
   onClearSemester: (year: number, term: Term) => void;
-  onStatusChange: (courseId: string, status: CourseStatus) => void;
+  /** 지난 학기 과목의 상태 · 성적 변경 (성적 null = 지움) */
+  onStatusChange: (courseId: string, status: CourseStatus, grade?: Grade | null) => void;
   /** 수강 중인 학기 — 정해진 계획에서만. 학기 머리의 이수 / 수강중 / 예정 표시와 지난 학기 과목의 상태 칩을 정한다 */
   currentSemester?: CurrentSemester | null;
   /** 도구 줄 오른쪽의 '수강 중인 학기' 라벨 + 드롭다운 (정해진 계획에서만 page 가 준다) */

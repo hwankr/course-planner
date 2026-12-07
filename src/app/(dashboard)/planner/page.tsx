@@ -32,6 +32,7 @@ import { cn } from '@/lib/utils';
 import { DEFAULT_CURRICULUM_YEAR } from '@/lib/constants';
 import { courseStateOnAdd, guessCurrentSemester, parseCurrentSemester } from '@/lib/currentSemester';
 import { gradeField } from '@/lib/grades';
+import type { Grade } from '@/lib/grades';
 import type { ApiResponse, CurrentSemester, Term, ICourse, RequirementCategory } from '@/types';
 import { useToastStore } from '@/stores/toastStore';
 import { useGuestGraduationStore } from '@/stores/guestGraduationStore';
@@ -1134,9 +1135,9 @@ export default function PlannerPage() {
     [toggleFocusedSemester]
   );
 
-  // Handle course status change
+  // Handle course status change (지난 학기 과목의 상태 칩: 상태와 성적을 함께 보낸다 — 성적 null = 지움, 없음 = 그대로)
   const handleStatusChange = useCallback(
-    async (courseId: string, newStatus: 'planned' | 'enrolled' | 'completed' | 'failed') => {
+    async (courseId: string, newStatus: 'planned' | 'enrolled' | 'completed' | 'failed', grade?: Grade | null) => {
       if (!activePlan) return;
 
       // Find which semester this course is in
@@ -1152,9 +1153,10 @@ export default function PlannerPage() {
           term: semester.term,
           courseId,
           status: newStatus,
+          ...(grade !== undefined ? { grade } : {}),
         });
       } catch (error) {
-        // 화면은 훅이 요청 전 상태로 되돌린다
+        // 화면은 훅이 요청 전 상태(와 성적)로 되돌린다
         Sentry.captureException(error);
         useToastStore.getState().addToast({
           message: error instanceof Error ? `저장되지 않음: ${error.message}` : '과목 상태가 저장되지 않았어요. 다시 시도해주세요.',

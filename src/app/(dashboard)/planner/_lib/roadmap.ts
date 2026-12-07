@@ -1,4 +1,5 @@
 import type { CurrentSemester, Term } from '@/types';
+import type { Grade } from '@/lib/grades';
 
 // 수강 계획 로드맵(Main · Mobile v2)에서 학년·학기 칸을 계산하는 순수 함수들.
 
@@ -12,6 +13,8 @@ export interface RoadmapCourse {
   category?: 'major_required' | 'major_compulsory' | 'major_elective' | 'general_required' | 'general_elective' | 'free_elective' | 'teaching';
   departmentId?: string;
   status: CourseStatus;
+  /** 저장된 성적 (값이 있을 때만). 화면과 평점은 effectiveGrade 로 읽는다 */
+  grade?: Grade;
 }
 
 export interface RoadmapSemester {

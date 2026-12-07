@@ -177,6 +177,22 @@ export function formatGpa(gpa: number): string {
   return gpa.toFixed(2);
 }
 
+/** 평점의 이름 — 학기 머리 · 평점 타일이 같이 쓴다 */
+export const GPA_LABEL = '평점';
+
+/**
+ * 학기 머리의 평점 글자 — 성적(A+–F)을 넣은 과목이 없으면 null.
+ * 학기 머리 세 곳(로드맵 · 목록 · 모바일)이 같이 쓴다: text = '평점 3.92', 좁은 칸은 value('3.92')만 보인다.
+ */
+export function semesterGpaText(
+  courses: ReadonlyArray<GpaCourse>
+): { label: typeof GPA_LABEL; value: string; text: string } | null {
+  const { gpa } = computeGpa(courses);
+  if (gpa === null) return null;
+  const value = formatGpa(gpa);
+  return { label: GPA_LABEL, value, text: `${GPA_LABEL} ${value}` };
+}
+
 export interface PlanGpaCourse extends GpaCourse {
   id?: string;
   departmentId?: string;

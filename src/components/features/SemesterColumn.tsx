@@ -10,6 +10,7 @@ import { ConfirmDialog, focusTarget, returnPlannerFocus, semesterFocusFallbacks 
 import { courseTooltipDuringDrag, TOUCH_TOOLTIP_DRAG_LIMIT } from '@/components/ui';
 import { usePlanStore } from '@/stores/planStore';
 import type { SemesterPosition } from '@/lib/currentSemester';
+import { semesterGpaText, type Grade } from '@/lib/grades';
 import { cn } from '@/lib/utils';
 
 type CourseStatus = 'planned' | 'enrolled' | 'completed' | 'failed';
@@ -25,6 +26,8 @@ interface SemesterColumnProps {
       credits: number;
       category?: 'major_required' | 'major_compulsory' | 'major_elective' | 'general_required' | 'general_elective' | 'free_elective' | 'teaching';
       status: CourseStatus;
+      /** 저장된 성적 — 과목 칩 · 학기 평점은 effectiveGrade(상태와 맞는 성적)만 쓴다 */
+      grade?: Grade;
     }>;
   };
   onRemoveCourse: (courseId: string) => void;
@@ -33,8 +36,8 @@ interface SemesterColumnProps {
   isFocused?: boolean;
   onFocus?: () => void;
   compact?: boolean;     // Kept for call-site compatibility
-  /** 지난 학기 과목의 이수 ↔ 미이수 변경 (position 이 'past' 일 때 과목의 상태 칩이 쓴다) */
-  onStatusChange?: (courseId: string, newStatus: CourseStatus) => void;
+  /** 지난 학기 과목의 이수 ↔ 미이수 · 성적 변경 (position 이 'past' 일 때 과목의 상태 칩이 쓴다, 성적 null = 지움) */
+  onStatusChange?: (courseId: string, newStatus: CourseStatus, grade?: Grade | null) => void;
   /**
    * 수강 중인 학기와 견준 이 학기의 자리 (semesterPosition). 정해진 계획에서만 주고, 머리에 이수 / 수강중 / 예정 표시가 붙는다.
    * null · 생략: 수강 중인 학기를 정하지 않은 계획 — 표시 없이 예전 상태 글자를 쓰고, 과목 상태는 글리프로만 보인다.
@@ -81,12 +84,68 @@ export function semesterStateParts(courses: Array<{ status: CourseStatus }>, dec
 /**
  * 로드맵 학기 머리의 폭 질의(@container/head) 문턱. 이보다 좁으면 이름 / 표시 / 학점 세 줄로 쌓고 ⋯ 은 이름 줄 오른쪽에 띄운다.
  * 한 줄에 필요한 폭: 머리 버튼 좌우 여백 12 + 이름 32.9 + 간격 6 + 가장 긴 표시(수강중) 54.1 + 간격 2 + ⋯ 28 = 134.9 → 135.
- * 표시가 있는 머리(정해진 계획)에만 쓴다 — 표시 없는 두 줄 머리에서 ⋯ 을 띄우면 학점 줄이 ⋯ 아래로 들어간다.
+ * 표시가 있는 머리(정해진 계획)에만 쓴다 — 표시 없는 두 줄 머리에서 ⋯ 을 이대로 띄우면 학점 줄이 ⋯ 아래로 들어간다(평점이 있는 좁은 머리는 GPA_STACK 이 3px 올려 띄운다).
  */
 const HEAD_STACK = {
   line1: '@max-[135px]/head:flex-col @max-[135px]/head:items-start @max-[135px]/head:gap-px',
   menu: '@max-[135px]/head:absolute @max-[135px]/head:top-0 @max-[135px]/head:right-0',
 };
+
+/**
+ * 로드맵 학기 머리의 '평점' 낱말: 머리(@container/head)가 문턱보다 좁으면 숨겨 '18학점 · 3.92' 로 줄인다.
+ * 읽는 이름 · title 에는 늘 '평점 3.92' 가 있다.
+ * '18학점 · 평점 3.92'(12px) = 92.0. 학점 줄의 폭 = 머리 - 좌우 여백 12, 옆에 ⋯ 이 있으면 - 간격 2 - ⋯ 28.
+ * - 표시가 있는 머리: 135 보다 좁으면 쌓여(HEAD_STACK) 학점 줄이 머리 전체 폭 → 92.0 + 12 = 104.0 → 105. 135 이상은 ⋯ 옆이어도 135 - 42 = 93 ≥ 92.0
+ * - 표시가 없는 머리(고르지 않은 계획): 쌓지 않고 ⋯ 이 옆 → 92.0 + 42 = 134.0 → 135 (111 보다 좁으면 GPA_STACK 이 ⋯ 을 이름 줄 오른쪽 위로 띄운다)
+ */
+const GPA_WORD = {
+  decided: '@max-[105px]/head:hidden',
+  undecided: '@max-[135px]/head:hidden',
+};
+
+/**
+ * 표시가 없는 로드맵 머리(고르지 않은 계획)에 평점이 있을 때: ⋯ 옆자리(여백 12 + 간격 2 + ⋯ 28 = 42)를 빼면
+ * '18학점 · 2.25'(68.8, '평점' 낱말은 GPA_WORD 로 숨은 뒤)도 들어가지 않는다(1024 화면 머리 103, 스크롤 막대가 폭을 차지하면 100.5).
+ * 머리가 68.8 + 42 = 110.8 → 111 보다 좁으면 ⋯ 을 이름 줄 오른쪽에 띄워 학점 줄이 머리 전체 폭을 쓰게 한다.
+ * ⋯ 은 3px 올려(학기 칸의 안쪽 여백 3px 안) 위 -3–25 에 두어, 학점 줄(25.5–41.5)과 위아래로 겹치지 않는다 — 머리가 더 좁아져
+ * 앞이 ⋯ 밑까지 가도 겹치지 않는다. ⋯ 바로 아래로 들어가는 뒤('미이수 n과목')는 숨긴다. 성적이 없는 머리는 그대로 ⋯ 이 옆자리.
+ */
+const GPA_STACK = {
+  menu: '@max-[111px]/head:absolute @max-[111px]/head:-top-[3px] @max-[111px]/head:right-0 @max-[111px]/head:pt-0',
+  tail: '@max-[111px]/head:hidden',
+};
+
+/**
+ * 평점이 있는 학기 머리의 학점 줄 — 로드맵 · 전체 학기 목록 · 모바일 선택 학기 머리가 같이 쓴다.
+ * 앞(front: 학점 · 평점)은 줄지 않는다. 뒤(tail: 과목 수 · 상태 글자 · 미이수)만 남는 폭에서 줄어
+ * 다 보이거나, 한 글자 이상 + … 이거나, 아예 안 보인다 — 뒤의 최소 폭이 남지 않으면 뒤가 둘째 줄로 내려가고
+ * 한 줄 높이(h-4)의 줄 상자가 잘라 숨긴다. 뒤는 ' · ' 로 시작해 앞뒤 공백을 지키도록 whitespace-pre 로 그린다.
+ * 뒤의 최소 폭 = ' · ' + 첫 글자 하나 + …(12px 실측) + 반올림 여유:
+ * - 로드맵(500, 첫 글자 '미'): 28.1 → 30
+ * - 목록 · 모바일(400, 첫 글자는 과목 수 숫자): 24.8 → 27
+ */
+export const GPA_HEAD = {
+  line: 'flex h-4 flex-wrap content-start overflow-hidden text-[12px] leading-4',
+  front: 'shrink-0 whitespace-nowrap',
+  tail: 'flex-1 overflow-hidden text-ellipsis whitespace-pre',
+  tailMin: { roadmap: 'min-w-[30px]', list: 'min-w-[27px]' },
+};
+
+/**
+ * 평점 줄의 뒤: 첫 조각은 글자 단위로 … 까지 줄고, 다음 조각(' · 미이수 1과목' 등)은 inline-block 이라
+ * 말줄임이 통째로 보이거나 통째로 숨긴다 — '7과목 ·…' 처럼 구분점 바로 뒤에 … 이 오지 않는다.
+ */
+export function GpaTail({ parts, className }: { parts: string[]; className: string }) {
+  const [first, ...rest] = parts;
+  return (
+    <span className={className}>
+      {` · ${first}`}
+      {rest.map((part) => (
+        <span key={part} className="inline-block">{` · ${part}`}</span>
+      ))}
+    </span>
+  );
+}
 
 function DraggableSemesterCourse({
   course,
@@ -102,7 +161,7 @@ function DraggableSemesterCourse({
   variant: 'block' | 'row';
   exporting: boolean;
   onRemove: () => void;
-  onStatusChange?: (courseId: string, newStatus: CourseStatus) => void;
+  onStatusChange?: (courseId: string, newStatus: CourseStatus, grade?: Grade | null) => void;
   statusEditable: boolean;
 }) {
   const { listeners, setNodeRef, transform, isDragging, activatorEvent, active } = useDraggable({
@@ -402,7 +461,15 @@ export function SemesterColumn({
   const failedText = failedCount > 0 ? `미이수 ${failedCount}과목` : null;
   const meta = `${total}학점 · ${count}과목`;
   const stateParts = semesterStateParts(semester.courses, !!position);
-  const headAria = [title, position && SEMESTER_POSITION_LABEL[position], meta, ...stateParts].filter(Boolean).join(', ');
+  // 학기 평점: 성적을 넣은 과목이 있을 때만, 내보내기 캡처에는 넣지 않는다
+  const gpa = isExporting ? null : semesterGpaText(semester.courses);
+  // 평점은 학점 바로 뒤 (학점 · 평점 · 과목 수 · 상태 글자 · 미이수 — 머리에 보이는 순서와 같다)
+  const headAria = [
+    title,
+    position && SEMESTER_POSITION_LABEL[position],
+    gpa ? `${total}학점 · ${gpa.text} · ${count}과목` : meta,
+    ...stateParts,
+  ].filter(Boolean).join(', ');
 
   // 학기 관리(⋯): 삭제할 수 있거나(5·6학년) 비울 과목이 있을 때만. 1–4학년 기본 학기는 삭제가 없어 과목이 없으면 메뉴도 없다
   const hasMenu = !!onDelete || (!!onClear && count > 0);
@@ -442,7 +509,7 @@ export function SemesterColumn({
       >
         {showHeader && (
           // 폭 질의 상자: 표시가 있고 좁으면(HEAD_STACK) 이름 / 표시 / 학점 세 줄, ⋯ 은 이름 줄 오른쪽에 띄우고 학점 줄은 ⋯ 아래까지 쓴다.
-          // 표시가 없는 머리(고르지 않은 계획)는 늘 두 줄 그대로, ⋯ 은 옆자리
+          // 표시가 없는 머리(고르지 않은 계획)는 늘 두 줄 그대로, ⋯ 은 옆자리 — 평점이 있고 111 보다 좁으면 이름 줄 오른쪽 위에 띄운다(GPA_STACK)
           <div className="@container/head relative flex items-start gap-0.5">
             <button
               type="button"
@@ -461,14 +528,27 @@ export function SemesterColumn({
                 <span className="text-[14px] leading-5 font-bold">{termLabel}</span>
                 {position && <SemesterPositionPill position={position} />}
               </span>
-              {/* 디자인대로 학점(과 미이수 과목 수)만 보인다 (과목 수·상태는 aria-label · title 로).
+              {/* 디자인대로 학점(과 평점 · 미이수 과목 수)만 보인다 (과목 수·상태는 aria-label · title 로).
                   자리가 모자라면 끝에서부터 …으로 줄인다 — 가장 좁은 칸(1024 화면)에서도 'N학점'은 다 보이고
-                  줄어드는 것은 뒤의 '미이수 n과목'뿐이다. 세 줄로 쌓인 머리에서는 ⋯ 아래까지 머리 전체 폭을 쓴다 */}
-              <span className={cn('truncate text-[12px] leading-4 font-medium', focused ? 'text-accent' : 'text-ink-2')}>
-                {[`${total}학점`, failedText].filter(Boolean).join(' · ')}
-              </span>
+                  줄어드는 것은 뒤의 '미이수 n과목'뿐이다. 평점이 있으면 '학점 · 평점'은 줄지 않고 뒤만 줄거나 숨는다(GPA_HEAD),
+                  좁은 머리에서는 '평점' 낱말을 숨긴다(GPA_WORD). 세 줄로 쌓인 머리에서는 ⋯ 아래까지 머리 전체 폭을 쓴다 */}
+              {gpa ? (
+                <span className={cn(GPA_HEAD.line, 'font-medium', focused ? 'text-accent' : 'text-ink-2')}>
+                  <span className={GPA_HEAD.front}>
+                    {total}학점 · <span className={position ? GPA_WORD.decided : GPA_WORD.undecided}>{gpa.label} </span>
+                    {gpa.value}
+                  </span>
+                  {failedText && (
+                    <GpaTail parts={[failedText]} className={cn(GPA_HEAD.tail, GPA_HEAD.tailMin.roadmap, !position && GPA_STACK.tail)} />
+                  )}
+                </span>
+              ) : (
+                <span className={cn('truncate text-[12px] leading-4 font-medium', focused ? 'text-accent' : 'text-ink-2')}>
+                  {[`${total}학점`, failedText].filter(Boolean).join(' · ')}
+                </span>
+              )}
             </button>
-            {menu && <div className={cn('pt-1', position && HEAD_STACK.menu)}>{menu}</div>}
+            {menu && <div className={cn('pt-1', position && HEAD_STACK.menu, !position && gpa && GPA_STACK.menu)}>{menu}</div>}
           </div>
         )}
 
@@ -514,9 +594,19 @@ export function SemesterColumn({
               <span className="text-[16px] leading-6 font-bold">{title}</span>
               {position && <SemesterPositionPill position={position} />}
             </span>
-            <span className={cn('truncate text-[12px] leading-4', focused ? 'text-accent' : 'text-ink-2')}>
-              {[meta, ...stateParts].join(' · ')}
-            </span>
+            {gpa ? (
+              // 평점은 학점 바로 뒤 (읽는 이름과 같은 순서). '학점 · 평점'은 줄지 않고, 줄이 길면 뒤(과목 수 · 상태 글자)만 줄거나 숨는다(GPA_HEAD)
+              <span className={cn(GPA_HEAD.line, focused ? 'text-accent' : 'text-ink-2')}>
+                <span className={GPA_HEAD.front}>
+                  {total}학점 · {gpa.text}
+                </span>
+                <GpaTail parts={[`${count}과목`, ...stateParts]} className={cn(GPA_HEAD.tail, GPA_HEAD.tailMin.list)} />
+              </span>
+            ) : (
+              <span className={cn('truncate text-[12px] leading-4', focused ? 'text-accent' : 'text-ink-2')}>
+                {[meta, ...stateParts].join(' · ')}
+              </span>
+            )}
           </button>
           {menu}
         </div>

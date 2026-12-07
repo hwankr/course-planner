@@ -2,11 +2,12 @@
 
 import { forwardRef } from 'react';
 import { Plus } from 'lucide-react';
-import { SemesterColumn, SemesterMenu } from '@/components/features/SemesterColumn';
+import { GPA_HEAD, GpaTail, SemesterColumn, SemesterMenu } from '@/components/features/SemesterColumn';
 import { SemesterPositionPill } from '@/components/features/CurrentSemesterPicker';
 import { focusTarget } from '@/components/features/PlannerDialog';
 import { Button, SegmentedControl } from '@/components/ui';
 import { semesterPosition } from '@/lib/currentSemester';
+import { semesterGpaText, type Grade } from '@/lib/grades';
 import { cn } from '@/lib/utils';
 import type { CurrentSemester, Term } from '@/types';
 import {
@@ -31,12 +32,19 @@ import {
 // 지난 학기 과목 행의 상태 칩으로 이수 ↔ 미이수를 고른다. '과목 추가'는 과목 리스트 바텀 시트를 연다.
 // 1–4학년의 1·2학기(기본 학기)는 계획에 없어도 빈 학기로 보인다(semesters 에 채워져 온다). 삭제는 5·6학년 학기만.
 
+/**
+ * 모바일 선택 학기 머리의 '평점' 낱말: 평점 줄(@container/meta)이 문턱보다 좁으면 화면에서만 숨겨(sr-only) '18학점 · 2.25' 로 줄인다.
+ * 읽는 글자에는 남는다. '18학점 · 평점 4.50'(12px, 400) = 91.2 → 92. 320 화면의 표시 옆 줄 = 76.6
+ */
+const MOBILE_GPA_WORD = '@max-[92px]/meta:sr-only';
+
 interface SemesterHandlers {
   onRemoveCourse: (year: number, term: Term, courseId: string) => void;
   /** 학기 삭제 — 5·6학년 학기만 */
   onDeleteSemester: (year: number, term: Term) => void;
   onClearSemester: (year: number, term: Term) => void;
-  onStatusChange: (courseId: string, status: CourseStatus) => void;
+  /** 지난 학기 과목의 상태 · 성적 변경 (성적 null = 지움) */
+  onStatusChange: (courseId: string, status: CourseStatus, grade?: Grade | null) => void;
   /** 수강 중인 학기 — 정해진 계획에서만 (학기 표시 · 상태 칩 · 학년/학기 버튼의 점) */
   currentSemester?: CurrentSemester | null;
 }
@@ -86,16 +94,25 @@ export const MobileSemesterView = forwardRef<HTMLElement, MobileSemesterViewProp
   // 정해진 계획: 학기 표시가 상태를 말한다 · 정하지 않은 계획: 과목 상태로 고른 학기 상태 글자('미이수 있음'은 미이수 과목 수가 대신한다)
   const failed = semester ? semester.courses.filter((c) => c.status === 'failed').length : 0;
   const word = semester && !position ? getSemesterState(semester.courses) : null;
-  const meta = semester
-    ? [
-        `${sumEarnableCredits(semester.courses)}학점`,
-        `${semester.courses.length}과목`,
-        word === '미이수 있음' ? null : word,
-        failed > 0 ? `미이수 ${failed}과목` : null,
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    : '아직 추가하지 않은 학기';
+  const credits = semester ? `${sumEarnableCredits(semester.courses)}학점` : null;
+  const rest = semester
+    ? [`${semester.courses.length}과목`, word === '미이수 있음' ? null : word, failed > 0 ? `미이수 ${failed}과목` : null].filter(
+        (part): part is string => !!part
+      )
+    : [];
+  const meta = semester ? [credits, ...rest].join(' · ') : '아직 추가하지 않은 학기';
+  // 성적을 넣은 과목이 있으면 학점 바로 뒤에 학기 평점 (SemesterColumn 학기 머리와 같은 글자 · 순서: 학점 · 평점 · 과목 수 · 상태 글자 · 미이수).
+  // '학점 · 평점'은 줄지 않고 뒤만 줄거나 숨는다(GPA_HEAD). 줄 상자 폭(@container/meta)이 MOBILE_GPA_WORD 보다 좁으면 '평점' 낱말은 화면에서만 숨긴다
+  const gpa = semester ? semesterGpaText(semester.courses) : null;
+  const gpaLine = (g: NonNullable<typeof gpa>, extra?: string) => (
+    <span className={cn(GPA_HEAD.line, '@container/meta text-ink-2', extra)}>
+      <span className={GPA_HEAD.front}>
+        {credits} · <span className={MOBILE_GPA_WORD}>{g.label} </span>
+        {g.value}
+      </span>
+      <GpaTail parts={rest} className={cn(GPA_HEAD.tail, GPA_HEAD.tailMin.list)} />
+    </span>
+  );
 
   return (
     // data-focus-start: 대화상자가 닫힌 뒤 돌려줄 곳이 없을 때의 시작점 (PlannerDialog 포커스 복귀의 안전망)
@@ -122,15 +139,18 @@ export const MobileSemesterView = forwardRef<HTMLElement, MobileSemesterViewProp
           fullWidth
         />
         <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 flex-col gap-px">
+          {/* 평점 줄은 폭 질의 상자(@container/meta)라 글자 폭을 내세우지 않는다 — 평점이 있으면 이 칸이 남는 폭을 모두 차지한다 */}
+          <div className={cn('flex min-w-0 flex-col gap-px', gpa && 'flex-1')}>
             <h2 id="m-sem-title" className="m-0 text-[18px] leading-6 font-bold tracking-[-0.02em] text-ink">
               {title}
             </h2>
             {position ? (
               <span className="flex min-w-0 items-center gap-1.5 pt-0.5">
                 <SemesterPositionPill position={position} size="md" />
-                <span className="truncate text-[12px] leading-4 text-ink-2">{meta}</span>
+                {gpa ? gpaLine(gpa, 'min-w-0 flex-1') : <span className="truncate text-[12px] leading-4 text-ink-2">{meta}</span>}
               </span>
+            ) : gpa ? (
+              gpaLine(gpa)
             ) : (
               <span className="truncate text-[12px] leading-4 text-ink-2">{meta}</span>
             )}

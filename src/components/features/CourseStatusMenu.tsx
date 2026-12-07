@@ -4,17 +4,90 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
 import { STATUS_LABELS, StatusGlyph } from '@/components/ui';
+import { statusForGrade, type Grade } from '@/lib/grades';
 import { cn } from '@/lib/utils';
 
-// 지난 학기 과목의 상태 칩(이수 / 미이수)과 그 메뉴.
+// 지난 학기 과목의 상태 칩(이수 / 미이수 · 성적)과 그 메뉴 — 위에 상태 두 행, 아래에 성적 그리드.
 // 칩을 눌러도 끌기 · 말풍선이 시작되지 않고, 메뉴는 body 포털이라 학기 패널 · 스크롤 영역에 잘리지 않는다.
 
 export type PastCourseStatus = 'completed' | 'failed';
+
+/** 메뉴에서 고른 결과 — 화면은 늘 상태와 성적을 함께 보낸다 (성적을 지울 때는 null) */
+export interface CourseStatusChoice {
+  status: PastCourseStatus;
+  grade: Grade | null;
+}
+
+/** 메뉴 항목 하나 — 상태 행 또는 성적 칸 (성적 null = '없음') */
+export type StatusMenuPick = { kind: 'status'; status: PastCourseStatus } | { kind: 'grade'; grade: Grade | null };
 
 const OPTIONS: ReadonlyArray<{ value: PastCourseStatus; description: string }> = [
   { value: 'completed', description: '학점을 받았어요' },
   { value: 'failed', description: '학점을 받지 못했어요' },
 ];
+
+/** 성적 그리드: 세 칸씩 네 줄, 마지막 칸 null 은 '없음' */
+export const GRADE_GRID: ReadonlyArray<ReadonlyArray<Grade | null>> = [
+  ['A+', 'A0', 'B+'],
+  ['B0', 'C+', 'C0'],
+  ['D+', 'D0', 'F'],
+  ['P', 'NP', null],
+];
+
+/**
+ * 고른 항목의 결과.
+ * 성적: A+–D0 · P 는 이수 + 그 성적, F · NP 는 미이수 + 그 성적, 없음은 상태를 두고 성적만 지운다.
+ * 상태 행: 그 상태와 맞는 성적(이수 + 통과 성적, 미이수 + F · NP)이면 그대로, 아니면 지운다.
+ */
+export function statusMenuChoice(current: CourseStatusChoice, pick: StatusMenuPick): CourseStatusChoice {
+  if (pick.kind === 'grade') {
+    return pick.grade === null
+      ? { status: current.status, grade: null }
+      : { status: statusForGrade(pick.grade), grade: pick.grade };
+  }
+  const keep = current.grade !== null && statusForGrade(current.grade) === pick.status;
+  return { status: pick.status, grade: keep ? current.grade : null };
+}
+
+/**
+ * 메뉴 항목의 행 (항목 번호 = 문서 순서): [이수] [미이수] [A+ A0 B+] [B0 C+ C0] [D+ D0 F] [P NP 없음].
+ * 상태 행은 한 칸짜리 행이다.
+ */
+const MENU_ROWS: ReadonlyArray<ReadonlyArray<number>> = [
+  [0],
+  [1],
+  ...GRADE_GRID.map((row, r) => row.map((_, c) => OPTIONS.length + r * row.length + c)),
+];
+const LAST_ITEM = OPTIONS.length + GRADE_GRID.flat().length - 1;
+const MOVE_KEYS = new Set(['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End']);
+
+/**
+ * 키로 옮겨 갈 항목 번호 (옮기지 않으면 null).
+ * 위 · 아래: 앞 · 다음 행의 같은 열 — 한 칸짜리 행으로 나가면 그 칸, 한 칸짜리 행에서 들어오면 첫 칸. 끝 행에서는 반대쪽 끝 행으로 돈다.
+ * 좌 · 우: 그 행 안에서만 (행 끝에서 멈춘다). Home · End: 첫 · 마지막 항목.
+ * 가리킨 항목이 없으면(-1) 아래는 첫 항목, 위는 마지막 항목.
+ */
+export function statusMenuMove(index: number, key: string): number | null {
+  if (key === 'Home') return 0;
+  if (key === 'End') return LAST_ITEM;
+  const r = MENU_ROWS.findIndex((row) => row.includes(index));
+  if (r < 0) return key === 'ArrowDown' ? 0 : key === 'ArrowUp' ? LAST_ITEM : null;
+  const row = MENU_ROWS[r];
+  const c = row.indexOf(index);
+  switch (key) {
+    case 'ArrowDown':
+    case 'ArrowUp': {
+      const next = MENU_ROWS[(r + (key === 'ArrowDown' ? 1 : -1) + MENU_ROWS.length) % MENU_ROWS.length];
+      return next[Math.min(c, next.length - 1)];
+    }
+    case 'ArrowLeft':
+      return c > 0 ? row[c - 1] : null;
+    case 'ArrowRight':
+      return c < row.length - 1 ? row[c + 1] : null;
+    default:
+      return null;
+  }
+}
 
 const GAP = 4;
 const EDGE = 8;
@@ -26,6 +99,13 @@ const EDGE = 8;
  */
 const FAILED_LABEL = 'hidden @min-[131px]/meta:inline';
 
+/**
+ * 블록의 성적 칩(A+ ▾ · F ▾): 글리프 칩(✓ ▾ · ✕ ▾, 31px)보다 넓어지지 않게 여백과 간격을 줄인다 — 1024 폭 둘째 줄에 여유가 없다.
+ * 가장 넓은 성적 글자 C0 14.8px(11px 굵게) + 테두리 2 + 왼쪽 3 + 간격 1.5 + ▾ 8 + 오른쪽 1.5 = 30.8 ≤ 31.
+ */
+const GRADE_BLOCK_PILL = 'h-[18px] gap-[1.5px] text-[11px]';
+const GRADE_BLOCK_PADDING = 'pr-[1.5px] pl-[3px]';
+
 /** 화면에 하나만 연다 — 새로 여는 메뉴가 열려 있던 메뉴를 닫는다 */
 let closeOpenMenu: (() => void) | null = null;
 
@@ -35,13 +115,17 @@ const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 interface CourseStatusMenuProps {
   courseName: string;
   status: PastCourseStatus;
-  onSelect: (status: PastCourseStatus) => void;
+  /** 유효 성적 (effectiveGrade — 상태와 맞는 성적만, 없으면 null) */
+  grade: Grade | null;
+  /** 고른 결과가 지금과 다를 때만 부른다 */
+  onSelect: (next: CourseStatusChoice) => void;
   /** block: 로드맵 과목 블록 둘째 줄 (18px) · row: 모바일 과목 행 오른쪽 (44px 버튼 안 30px 알약) */
   variant: 'block' | 'row';
 }
 
-export function CourseStatusMenu({ courseName, status, onSelect, variant }: CourseStatusMenuProps) {
+export function CourseStatusMenu({ courseName, status, grade, onSelect, variant }: CourseStatusMenuProps) {
   const menuId = `${useId()}-menu`;
+  const gradeHeadingId = `${menuId}-grade`;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -71,7 +155,10 @@ export function CourseStatusMenu({ courseName, status, onSelect, variant }: Cour
     };
   }, [open]);
 
-  /** 칩 아래에(자리가 모자라면 위에) 칩 왼쪽 끝에 맞춰 놓고, 화면 밖으로 나가면 안쪽으로 민다 */
+  /**
+   * 칩 아래에(자리가 모자라면 위에) 칩 왼쪽 끝에 맞춰 놓고, 화면 밖으로 나가면 안쪽으로 민다.
+   * 고른 쪽에 다 들어가지 않으면(낮은 화면) 그 쪽 높이까지만 그리고 메뉴 안에서 스크롤한다.
+   */
   const place = useCallback(() => {
     const trigger = triggerRef.current;
     const menu = menuRef.current;
@@ -81,12 +168,18 @@ export function CourseStatusMenu({ courseName, status, onSelect, variant }: Cour
     const viewHeight = window.innerHeight;
     menu.style.left = '0px';
     menu.style.top = '0px';
+    menu.style.maxHeight = '';
     const origin = menu.getBoundingClientRect();
+    // 높이는 레이아웃 값 — 메뉴가 커서 열리는 애니메이션의 scale(0.98) 만큼 덜 재면 아래가 화면 끝에 닿는다
+    const height = menu.offsetHeight;
     const below = viewHeight - anchor.bottom - GAP - EDGE;
-    const upward = below < origin.height && anchor.top - GAP - EDGE > below;
+    const above = anchor.top - GAP - EDGE;
+    const upward = below < height && above > below;
+    const room = upward ? above : below;
+    if (height > room) menu.style.maxHeight = `${Math.max(room, 0)}px`;
     const preferLeft = row ? anchor.right - origin.width : anchor.left;
     const left = Math.min(Math.max(preferLeft, EDGE), Math.max(viewWidth - EDGE - origin.width, EDGE));
-    const top = upward ? Math.max(anchor.top - GAP - origin.height, EDGE) : anchor.bottom + GAP;
+    const top = upward ? Math.max(anchor.top - GAP - Math.min(height, room), EDGE) : anchor.bottom + GAP;
     // 조상에 transform 이 있으면 fixed 의 기준이 화면이 아니다 — 원점에 놓아 본 만큼 뺀다
     menu.style.left = `${left - origin.left}px`;
     menu.style.top = `${top - origin.top}px`;
@@ -128,58 +221,41 @@ export function CourseStatusMenu({ courseName, status, onSelect, variant }: Cour
     };
   }, [open, close]);
 
-  const choose = (value: PastCourseStatus) => {
+  const choose = (pick: StatusMenuPick) => {
     close(true);
-    if (value !== status) onSelect(value);
+    const next = statusMenuChoice({ status, grade }, pick);
+    if (next.status !== status || next.grade !== grade) onSelect(next);
   };
 
   const handleMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     e.stopPropagation();
-    const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? []);
-    const index = items.indexOf(document.activeElement as HTMLElement);
-    const focusAt = (i: number) => {
-      setKeyboardNav(true);
-      items[(i + items.length) % items.length]?.focus();
-    };
-    switch (e.key) {
-      case 'ArrowDown':
-        e.preventDefault();
-        focusAt(index + 1);
-        break;
-      case 'ArrowUp':
-        e.preventDefault();
-        focusAt(index - 1);
-        break;
-      case 'Home':
-        e.preventDefault();
-        focusAt(0);
-        break;
-      case 'End':
-        e.preventDefault();
-        focusAt(items.length - 1);
-        break;
-      case 'Escape':
-      case 'Tab':
-        // Escape 는 수강 계획 화면의 Escape(학기 선택 해제)보다 먼저 처리한다 (preventDefault 를 보고 건너뛴다)
-        e.preventDefault();
-        close(true);
-        break;
+    if (e.key === 'Escape' || e.key === 'Tab') {
+      // Escape 는 수강 계획 화면의 Escape(학기 선택 해제)보다 먼저 처리한다 (preventDefault 를 보고 건너뛴다)
+      e.preventDefault();
+      close(true);
+      return;
     }
+    if (!MOVE_KEYS.has(e.key)) return;
+    e.preventDefault();
+    const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? []);
+    const next = statusMenuMove(items.indexOf(document.activeElement as HTMLElement), e.key);
+    setKeyboardNav(true);
+    if (next !== null) items[next]?.focus();
   };
 
   const glyphSize = row ? 'h-[13px] w-[13px]' : 'h-2.5 w-2.5';
   const pill = cn(
     'inline-flex shrink-0 items-center rounded-full border leading-none font-bold whitespace-nowrap transition-[background-color,border-color,color,filter] duration-[160ms] ease-out',
-    row ? 'h-[30px] gap-[5px] text-[13px]' : 'h-[18px] gap-[3px] text-[11px]',
+    row ? 'h-[30px] gap-[5px] text-[13px]' : grade ? GRADE_BLOCK_PILL : 'h-[18px] gap-[3px] text-[11px]',
     failed
       ? cn(
           'border-transparent bg-negative-tint text-negative-strong',
           // 블록: 글자를 감춘 좁은 줄에서는 이수 칩과 같은 여백(같은 크기)
-          row ? 'pr-2.5 pl-[9px]' : 'pr-[3px] pl-1 @min-[131px]/meta:pr-1.5 @min-[131px]/meta:pl-[5px]'
+          row ? 'pr-2.5 pl-[9px]' : grade ? GRADE_BLOCK_PADDING : 'pr-[3px] pl-1 @min-[131px]/meta:pr-1.5 @min-[131px]/meta:pl-[5px]'
         )
       : cn(
           'border-transparent text-ink-2',
-          row ? 'px-2' : 'pr-[3px] pl-1',
+          row ? 'px-2' : grade ? GRADE_BLOCK_PADDING : 'pr-[3px] pl-1',
           open ? 'border-line-strong bg-surface text-ink' : 'bg-transparent'
         )
   );
@@ -187,17 +263,29 @@ export function CourseStatusMenu({ courseName, status, onSelect, variant }: Cour
     ? 'hover:brightness-[.95]'
     : 'hover:border-line-strong hover:bg-surface hover:text-ink';
 
+  // 성적이 있으면 글리프(와 '미이수' 글자) 자리에 성적 글자 — 색은 지금 상태의 칩 그대로다
   const content = (
     <>
-      <StatusGlyph status={status} className={glyphSize} />
-      {row ? STATUS_LABELS[status] : failed && <span className={FAILED_LABEL}>{STATUS_LABELS[status]}</span>}
+      {grade ? (
+        grade
+      ) : (
+        <>
+          <StatusGlyph status={status} className={glyphSize} />
+          {row ? STATUS_LABELS[status] : failed && <span className={FAILED_LABEL}>{STATUS_LABELS[status]}</span>}
+        </>
+      )}
       <ChevronDown
         aria-hidden="true"
         strokeWidth={2.5}
-        className={cn('shrink-0 opacity-70', row ? 'ml-px h-[9px] w-[9px]' : 'ml-px h-2 w-2')}
+        className={cn('shrink-0 opacity-70', row ? 'ml-px h-[9px] w-[9px]' : grade ? 'h-2 w-2' : 'ml-px h-2 w-2')}
       />
     </>
   );
+
+  // 항목 공통: 키보드로 가리킨 항목은 안쪽 2px Accent 링 (마우스로 올린 항목은 채움 배경만)
+  const itemFocus = keyboardNav
+    ? 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-accent'
+    : 'focus-visible:outline-none';
 
   return (
     <>
@@ -207,7 +295,7 @@ export function CourseStatusMenu({ courseName, status, onSelect, variant }: Cour
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-label={`${courseName} 상태, ${STATUS_LABELS[status]}`}
+        aria-label={`${courseName} 상태, ${STATUS_LABELS[status]}${grade ? `, 성적 ${grade}` : ''}`}
         // 칩을 누르면 끌기(마우스 · 터치)와 학기 선택이 시작되지 않는다
         onMouseDown={stop}
         onTouchStart={stop}
@@ -262,42 +350,73 @@ export function CourseStatusMenu({ courseName, status, onSelect, variant }: Cour
             onClick={stop}
             onFocus={stop}
             onBlur={stop}
-            className="fixed top-0 left-0 z-[60] flex w-max max-w-[calc(100vw-16px)] min-w-[216px] animate-dropdown-in flex-col rounded-[12px] border border-line bg-surface p-1.5 shadow-float"
+            // 낮은 화면에서는 화면 높이(place 가 고른 쪽 높이)까지만 그리고 안쪽에서 스크롤한다
+            className="fixed top-0 left-0 z-[60] flex max-h-[calc(100dvh-16px)] w-max max-w-[calc(100vw-16px)] min-w-[216px] animate-dropdown-in flex-col overflow-y-auto overscroll-contain rounded-[12px] border border-line bg-surface p-1.5 shadow-float"
           >
-            {OPTIONS.map((option) => {
-              const checked = option.value === status;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={checked}
-                  tabIndex={-1}
-                  onClick={() => choose(option.value)}
-                  className={cn(
-                    'grid h-[46px] cursor-pointer grid-cols-[16px_minmax(0,1fr)_14px] items-center gap-2 rounded-[8px] px-2 text-left hover:bg-fill focus-visible:bg-fill',
-                    // 키보드로 가리킨 항목: 안쪽 2px Accent 링 (마우스로 올린 항목은 채움 배경만)
-                    keyboardNav
-                      ? 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-accent'
-                      : 'focus-visible:outline-none'
-                  )}
-                >
-                  <StatusGlyph
-                    status={option.value}
-                    className={cn('h-3.5 w-3.5 justify-self-center', option.value === 'failed' ? 'text-negative-strong' : 'text-navy')}
-                  />
-                  <span className="flex min-w-0 flex-col">
-                    <span className="text-[13px] leading-[17px] font-semibold text-ink">{STATUS_LABELS[option.value]}</span>
-                    <span className="text-[11px] leading-[14px] font-medium text-ink-2">{option.description}</span>
-                  </span>
-                  <Check
-                    aria-hidden="true"
-                    strokeWidth={2.5}
-                    className={cn('h-3.5 w-3.5 text-accent', checked ? 'opacity-100' : 'opacity-0')}
-                  />
-                </button>
-              );
-            })}
+            <div role="group" aria-label="상태" className="flex shrink-0 flex-col">
+              {OPTIONS.map((option) => {
+                const checked = option.value === status;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={checked}
+                    tabIndex={-1}
+                    onClick={() => choose({ kind: 'status', status: option.value })}
+                    className={cn(
+                      'grid h-[46px] cursor-pointer grid-cols-[16px_minmax(0,1fr)_14px] items-center gap-2 rounded-[8px] px-2 text-left hover:bg-fill focus-visible:bg-fill',
+                      itemFocus
+                    )}
+                  >
+                    <StatusGlyph
+                      status={option.value}
+                      className={cn('h-3.5 w-3.5 justify-self-center', option.value === 'failed' ? 'text-negative-strong' : 'text-navy')}
+                    />
+                    <span className="flex min-w-0 flex-col">
+                      <span className="text-[13px] leading-[17px] font-semibold text-ink">{STATUS_LABELS[option.value]}</span>
+                      <span className="text-[11px] leading-[14px] font-medium text-ink-2">{option.description}</span>
+                    </span>
+                    <Check
+                      aria-hidden="true"
+                      strokeWidth={2.5}
+                      className={cn('h-3.5 w-3.5 text-accent', checked ? 'opacity-100' : 'opacity-0')}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+            <div role="separator" className="mx-1.5 my-1 shrink-0 border-t border-line" />
+            {/* 성적: 세 칸씩 네 줄. 고른 칸은 Accent 면 — 성적마다 색을 달리하지 않는다 (F · NP 칸도 같은 색) */}
+            <div role="group" aria-labelledby={gradeHeadingId} className="flex shrink-0 flex-col">
+              <span id={gradeHeadingId} className="px-2 pt-1 pb-1.5 text-[11px] leading-[14px] font-semibold text-ink-2">
+                성적
+              </span>
+              <div className="grid grid-cols-3 gap-1">
+                {GRADE_GRID.flat().map((value) => {
+                  const checked = value === grade;
+                  return (
+                    <button
+                      key={value ?? 'none'}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={checked}
+                      tabIndex={-1}
+                      onClick={() => choose({ kind: 'grade', grade: value })}
+                      className={cn(
+                        'flex cursor-pointer items-center justify-center rounded-[8px] text-[13px] leading-4 font-semibold',
+                        // 모바일 배치(행)는 조작 영역 44px
+                        row ? 'h-11' : 'h-8',
+                        checked ? 'bg-accent-tint text-accent' : 'text-ink hover:bg-fill focus-visible:bg-fill',
+                        itemFocus
+                      )}
+                    >
+                      {value ?? '없음'}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>,
           document.body
         )}

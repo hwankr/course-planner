@@ -12,6 +12,7 @@ import {
   resolveCategory,
   useTooltip,
 } from '@/components/ui';
+import { effectiveGrade, type Grade } from '@/lib/grades';
 import { cn } from '@/lib/utils';
 import { CourseStatusMenu } from './CourseStatusMenu';
 
@@ -26,13 +27,15 @@ interface CourseCardProps {
     credits: number;
     category?: 'major_required' | 'major_compulsory' | 'major_elective' | 'general_required' | 'general_elective' | 'free_elective' | 'teaching';
     status?: CourseStatus;
+    /** 저장된 성적 — 화면은 effectiveGrade(상태와 맞는 성적)만 보인다 */
+    grade?: Grade;
   };
   index?: number;        // Optional: only needed in SemesterColumn
   onRemove?: () => void; // Optional: only shown in SemesterColumn
-  /** 지난 학기 과목의 이수 ↔ 미이수 변경 — statusEditable 일 때만 쓴다 */
-  onStatusChange?: (courseId: string, newStatus: CourseStatus) => void;
+  /** 지난 학기 과목의 이수 ↔ 미이수 · 성적 변경 — statusEditable 일 때만 쓴다 (성적 null = 지움) */
+  onStatusChange?: (courseId: string, newStatus: CourseStatus, grade?: Grade | null) => void;
   /**
-   * 상태 칩(이수 / 미이수 ▾)을 보인다 — 수강 중인 학기가 정해진 계획의 지난 학기 과목.
+   * 상태 칩(이수 / 미이수 ▾, 성적이 있으면 A+ ▾)을 보인다 — 수강 중인 학기가 정해진 계획의 지난 학기 과목.
    * 그 밖(지금 · 앞 학기, 정하지 않은 계획, 읽기 전용)에는 상태 글리프만 보인다.
    */
   statusEditable?: boolean;
@@ -70,8 +73,30 @@ export const COURSE_STATE_CLASS: Record<CourseStatus, { box: string; name: strin
 };
 
 /**
+ * 과목 블록의 성적 · 읽는 이름 · 말풍선 둘째 줄.
+ * 성적은 상태와 맞는 성적만(effectiveGrade) — 있으면 읽는 이름과 말풍선 끝에 '성적 A+'. 내보내기 캡처에는 넣지 않는다
+ */
+export function courseCardText(
+  course: Pick<CourseCardProps['course'], 'name' | 'code' | 'credits' | 'category' | 'status' | 'grade'>,
+  { departmentLabel, exporting = false }: { departmentLabel?: string; exporting?: boolean } = {}
+) {
+  const status: CourseStatus = course.status || 'planned';
+  const categoryName = CATEGORY_NAMES[resolveCategory(course.category)];
+  const grade = exporting ? null : effectiveGrade({ status, grade: course.grade });
+  const gradeText = grade && `성적 ${grade}`;
+  const groupLabel = [course.name, categoryName, `${course.credits}학점`, course.status && STATUS_LABELS[status], gradeText]
+    .filter(Boolean)
+    .join(', ');
+  // 말풍선: 첫 줄 전체 이름, 둘째 줄 이수구분 · 코드 · 학과 라벨 · 학점 · 상태 (· 성적) (예전 title 의 나머지 정보)
+  const tooltipDetail = [categoryName, course.code, departmentLabel, `${course.credits}학점`, STATUS_LABELS[status], gradeText]
+    .filter(Boolean)
+    .join(' · ');
+  return { grade, groupLabel, tooltipDetail };
+}
+
+/**
  * 과목 블록 / 과목 행.
- * 블록을 눌러도 상태는 바뀌지 않는다. 지난 학기 과목만 상태 칩(statusEditable)으로 이수 ↔ 미이수를 고른다.
+ * 블록을 눌러도 상태는 바뀌지 않는다. 지난 학기 과목만 상태 칩(statusEditable)으로 이수 ↔ 미이수와 성적을 고른다.
  * 빼기(✕)는 마우스를 올리거나 포커스했을 때 보이고, 마우스가 없는 기기에서는 늘 보인다.
  * 이름은 한 줄에서 …으로 줄이고, 전체 이름과 이수구분 · 코드 · 학점 · 상태는 말풍선으로 보인다
  * (마우스를 올려 두면 · 키보드 포커스 · 터치 길게 누르기 — 길게 누르기는 끌기를 켜는 SemesterColumn 이 showTooltip 으로 알려 준다).
@@ -95,21 +120,13 @@ export function CourseCard({
   const status: CourseStatus = course.status || 'planned';
   const courseId = (course.id || course._id?.toString()) ?? '';
   const category = resolveCategory(course.category);
-  const categoryName = CATEGORY_NAMES[category];
   const look = COURSE_STATE_CLASS[status];
   const kind = variant ?? (size === 'tall' ? 'row' : 'block');
   const showRemove = !!onRemove && !isDragDisabled && !floating;
   // 상태 칩: 지난 학기 과목(이수 · 미이수)만. 떠 있는 끌기 그림 · 내보내기 캡처에는 글리프만
   const pastStatus = status === 'completed' || status === 'failed' ? status : null;
   const showStatusMenu = statusEditable && !!onStatusChange && !!courseId && !floating && !exporting && !!pastStatus;
-
-  const groupLabel = [course.name, categoryName, `${course.credits}학점`, course.status && STATUS_LABELS[status]]
-    .filter(Boolean)
-    .join(', ');
-  // 말풍선: 첫 줄 전체 이름, 둘째 줄 이수구분 · 코드 · 학과 라벨 · 학점 · 상태 (예전 title 의 나머지 정보)
-  const tooltipDetail = [categoryName, course.code, departmentLabel, `${course.credits}학점`, STATUS_LABELS[status]]
-    .filter(Boolean)
-    .join(' · ');
+  const { grade, groupLabel, tooltipDetail } = courseCardText(course, { departmentLabel, exporting });
   const { anchorRef, triggerProps, tooltip } = useTooltip<HTMLDivElement>({
     label: course.name,
     detail: tooltipDetail,
@@ -140,7 +157,8 @@ export function CourseCard({
     <CourseStatusMenu
       courseName={course.name}
       status={pastStatus}
-      onSelect={(next) => onStatusChange?.(courseId, next)}
+      grade={grade}
+      onSelect={(next) => onStatusChange?.(courseId, next.status, next.grade)}
       variant={kind}
     />
   );

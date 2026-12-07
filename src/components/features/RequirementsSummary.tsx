@@ -17,8 +17,9 @@ import { useGuestStore } from '@/stores/guestStore';
 import { useGuestProfileStore } from '@/stores/guestProfileStore';
 import { usePlanStore } from '@/stores/planStore';
 import { useGuestPlanStore } from '@/stores/guestPlanStore';
-import type { MajorType } from '@/types';
+import type { MajorAttributionContext, MajorType } from '@/types';
 import { DEFAULT_REQUIREMENT_YEAR } from '@/lib/constants';
+import { GPA_LABEL, GPA_MAX, computePlanGpa, formatGpa, type PlanGpaCourse } from '@/lib/grades';
 import { effectivePriorTotal, isSemesterCoveredByPrior } from '@/lib/priorCredits';
 import {
   resolveGraduationSummaryState,
@@ -159,6 +160,87 @@ function MobileRequirementTile({ tile }: { tile: TrackTile }) {
   );
 }
 
+/** 평점 타일의 값 — 성적을 넣은 과목이 없으면 타일을 그리지 않는다(null) */
+export interface GpaTileValue {
+  /** 전체 평점 '3.87' */
+  total: string;
+  /** 성적을 넣은 학점 (평점의 기준, F 포함) */
+  credits: number;
+  /** 주전공 평점 '3.95' — 주전공 과목에 성적이 없으면 null */
+  major: string | null;
+}
+
+/**
+ * 계획의 전체 · 전공 평점 (computePlanGpa). 성적을 넣은 과목이 하나도 없으면 null.
+ * context 는 과목 추가 알림(planner/page.tsx)과 같은 값 — 비회원은 프로필의 전공 유형 · 복수전공 학과, 회원은 진행 응답의 attribution.
+ */
+export function planGpaTile(
+  semesters: ReadonlyArray<{ courses: ReadonlyArray<PlanGpaCourse> }>,
+  context?: MajorAttributionContext
+): GpaTileValue | null {
+  const { total, primaryMajor } = computePlanGpa(semesters, context);
+  if (total.gpa === null) return null;
+  return {
+    total: formatGpa(total.gpa),
+    credits: total.credits,
+    major: primaryMajor.gpa === null ? null : formatGpa(primaryMajor.gpa),
+  };
+}
+
+/** 보조기기 · title 용 평점 설명: "평점 3.87, 4.5 만점, 성적을 넣은 36학점 기준, 전공 3.95" (화면 글자에는 기준 학점을 넣지 않는다) */
+export function gpaTileLabel({ total, credits, major }: GpaTileValue) {
+  return [
+    `${GPA_LABEL} ${total}`,
+    `${GPA_MAX} 만점`,
+    `성적을 넣은 ${credits}학점 기준`,
+    major && `전공 ${major}`,
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
+
+/** 평점 타일 (Main): 요건 타일과 같은 머리(위 2px Ink 선, 이름 14/600 · 숫자 22/700) — 진행 바 · 충족 표시 없음 */
+export function GpaTile({ value }: { value: GpaTileValue }) {
+  const label = gpaTileLabel(value);
+  return (
+    <div role="group" aria-label={label} title={label} className="flex min-w-0 flex-col gap-2 border-t-2 border-ink pt-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="truncate text-[14px] leading-5 font-semibold text-ink">{GPA_LABEL}</span>
+        <span className="shrink-0 text-[22px] leading-7 font-bold whitespace-nowrap text-ink">
+          {value.total}
+          <span className="text-[13px] font-medium text-ink-2"> / {GPA_MAX}</span>
+        </span>
+      </div>
+      {value.major && (
+        <span className="text-[12px] leading-4 text-ink-2">
+          전공 <span className="font-bold text-ink">{value.major}</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** 모바일 평점 칸: 요건 칸과 같은 머리(이름 12/16 Ink2 · 숫자 15/700) — 진행 바 · 충족 표시 없음 */
+export function MobileGpaTile({ value }: { value: GpaTileValue }) {
+  const label = gpaTileLabel(value);
+  return (
+    <div role="group" aria-label={label} title={label} className="flex min-w-0 flex-col gap-[5px]">
+      <div className="flex items-baseline justify-between gap-1">
+        <span className="truncate text-[12px] leading-4 text-ink-2">{GPA_LABEL}</span>
+        <span className="shrink-0 text-[15px] leading-5 font-bold whitespace-nowrap text-ink">
+          {value.total}
+          <span className="text-[12px] font-medium text-ink-2"> / {GPA_MAX}</span>
+        </span>
+      </div>
+      {value.major && (
+        <span className="truncate text-[11px] leading-[14px] text-ink-2">
+          전공 <span className="font-bold text-ink">{value.major}</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
 /** 문장형 머리: "졸업까지 [49학점] 남았어요" (숫자만 Accent) */
 function Headline({
   remaining,
@@ -193,6 +275,11 @@ const MOBILE_TILE_COLUMNS: Record<number, string> = {
   3: 'grid-cols-3',
   4: 'grid-cols-2',
 };
+
+/** 모바일 요건 칸 그리드의 열 클래스 — 칸 수는 요건 칸 + 평점 칸 */
+export function mobileTileColumns(count: number) {
+  return MOBILE_TILE_COLUMNS[Math.min(count, 4)];
+}
 
 interface RequirementsSummaryProps {
   /** desktop: Main 머리 둘째 줄 · mobile: Mobile 요약 면 (화면이 레이아웃을 정한다 — 내보내기 캡처는 늘 desktop) */
@@ -233,10 +320,19 @@ export function RequirementsSummary({ layout = 'desktop', caption }: Requirement
   const guestSecondaryDepartmentId = useGuestProfileStore((s) => s.secondaryDepartmentId);
   const userMajorType = isGuest ? guestProfileMajorType : (session?.user?.majorType || 'single');
 
+  // 평점 타일: 화면 계획(planStore — 비회원도 화면이 이 스토어로 옮겨 온다)에서 렌더 중에 계산한다.
+  // 스토어가 학기 객체를 제자리에서 바꾸므로 학기 배열이 아니라 계획 객체를 구독해야 성적을 바꾸자마자 다시 계산된다.
+  // 내보내기 캡처에는 넣지 않는다
+  const activePlan = usePlanStore((s) => s.activePlan);
+  const isExporting = usePlanStore((s) => s.isExporting);
+  const gpaContext: MajorAttributionContext | undefined = isGuest
+    ? { majorType: guestProfileMajorType, secondaryDepartmentId: guestSecondaryDepartmentId ?? undefined }
+    : progress?.attribution;
+  const gpaTile = isExporting ? null : planGpaTile(activePlan?.semesters ?? [], gpaContext);
+
   // 기이수 반영 기준 학기 선택지: 현재 계획에 존재하는 학기 목록
-  const activePlanSemesters = usePlanStore((s) => s.activePlan?.semesters);
   const guestPlanSemesters = useGuestPlanStore((s) => s.plan?.semesters);
-  const planSemesters = isGuest ? guestPlanSemesters : activePlanSemesters;
+  const planSemesters = isGuest ? guestPlanSemesters : activePlan?.semesters;
   const semesterOptions = (planSemesters ?? [])
     .map((s) => ({ year: s.year, term: s.term }))
     .sort((a, b) => (a.year !== b.year ? a.year - b.year : (a.term === 'spring' ? 1 : 2) - (b.term === 'spring' ? 1 : 2)))
@@ -680,10 +776,11 @@ export function RequirementsSummary({ layout = 'desktop', caption }: Requirement
             )}
           </div>
           <div className="mt-3.5 flex items-center gap-3 border-t border-line pt-3">
-            <div className={cn('grid min-w-0 flex-1 gap-x-3 gap-y-2.5', MOBILE_TILE_COLUMNS[Math.min(tiles.length, 4)])}>
+            <div className={cn('grid min-w-0 flex-1 gap-x-3 gap-y-2.5', mobileTileColumns(tiles.length + (gpaTile ? 1 : 0)))}>
               {tiles.map((tile) => (
                 <MobileRequirementTile key={tile.key} tile={tile} />
               ))}
+              {gpaTile && <MobileGpaTile value={gpaTile} />}
             </div>
             <button
               type="button"
@@ -742,6 +839,7 @@ export function RequirementsSummary({ layout = 'desktop', caption }: Requirement
             {tiles.map((tile) => (
               <RequirementTile key={tile.key} tile={tile} />
             ))}
+            {gpaTile && <GpaTile value={gpaTile} />}
           </div>
           <div data-export-ignore className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 text-[12px] leading-4 text-ink-2">
             <button
