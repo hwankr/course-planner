@@ -94,3 +94,42 @@ test('the guest import prompt runs runGuestPlanImport (its behaviour is run in c
   // 실패 안내 문구는 그대로
   assert.match(importPlan, /\$\{counts\.imported\}개 과목 처리 후 중단됐어요\. \$\{cause instanceof Error \? cause\.message : '다시 시도해주세요\.'\} 비회원 원본은 보관되며 다시 가져올 수 있어요\./);
 });
+
+// ============================================
+// 성적 (grade) — 상태 변경 라우트의 입력 검증
+// ============================================
+
+/** 라우트 소스의 updateStatusSchema 를 그대로 꺼내 실행한다 (라우트 파일은 Next 요청 밖에서 불러 쓸 수 없다) */
+async function statusRouteSchema() {
+  const [text, { z }, grades] = await Promise.all([source(STATUS_ROUTE), import('zod'), import('../src/lib/grades')]);
+  const start = text.indexOf('const updateStatusSchema = ');
+  const end = text.indexOf('\n});', start);
+  assert.ok(start >= 0 && end > start, 'updateStatusSchema');
+  const expression = text.slice(start + 'const updateStatusSchema = '.length, end + '\n})'.length);
+  return new Function('z', 'GRADES', 'GRADE_INVALID', `return ${expression};`)(z, grades.GRADES, grades.GRADE_INVALID) as import('zod').ZodType;
+}
+
+test('the course status route validates grade as one of GRADES, nullable and optional, with the user message', async () => {
+  const text = await source(STATUS_ROUTE);
+  assert.match(text, /import \{ GRADES, GRADE_INVALID \} from '@\/lib\/grades';/);
+  assert.match(text, /\n  grade: z\.enum\(GRADES, GRADE_INVALID\)\.nullable\(\)\.optional\(\),\r?\n\}\);/);
+  // 검증한 grade 를 그대로 서비스에 넘기고(null = 지움, 없음 = 그대로), 검증 실패는 첫 메시지로 400
+  assert.match(text, /const \{ year, term, courseId, status, grade \} = updateStatusSchema\.parse\(body\);/);
+  assert.match(text, /if \(error instanceof z\.ZodError\) \{\s*return NextResponse\.json\(\s*\{ success: false, error: error\.issues\[0\]\.message \},\s*\{ status: 400 \}/);
+  // 라우트에 성적 규칙이 없다 (상태와 맞는지는 서비스가 본다)
+  assert.doesNotMatch(text, /gradeOnStatusChange|statusForGrade|effectiveGrade|\.save\(/);
+
+  const schema = await statusRouteSchema();
+  const base = { year: 1, term: 'spring', courseId: '64c000000000000000000100', status: 'completed' };
+  for (const grade of ['Z', 'A', 'a+', '', ' A+', 4.5, true, {}]) {
+    const result = schema.safeParse({ ...base, grade });
+    assert.equal(result.success, false, JSON.stringify(grade));
+    assert.equal(result.error?.issues[0]?.message, '성적 값이 올바르지 않아요.', JSON.stringify(grade));
+  }
+  // 값 · null 은 그대로 서비스로, 없으면 키도 없다 (상태와 맞지 않는 성적도 여기서는 통과 — 서비스가 거절한다)
+  for (const grade of ['A+', 'A0', 'B+', 'B0', 'C+', 'C0', 'D+', 'D0', 'F', 'P', 'NP', null]) {
+    assert.deepEqual(schema.parse({ ...base, grade }), { ...base, grade }, String(grade));
+  }
+  assert.deepEqual(schema.parse(base), base);
+  assert.equal('grade' in (schema.parse(base) as object), false);
+});

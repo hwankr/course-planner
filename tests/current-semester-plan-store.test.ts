@@ -573,3 +573,140 @@ test('member: hooks on different QueryClients do not share a queue, and createSe
   first.clear();
   second.clear();
 });
+
+// ============================================
+// 성적 (grade) — 회원 스토어
+// ============================================
+
+type Grade = import('../src/lib/grades').Grade;
+
+test('decided plan: a grade is stored with its status, null removes the key, a mismatched or unknown grade changes nothing', () => {
+  store().setActivePlan(decidedPlan());
+  store().updateCourseStatus(1, 'spring', 'a', 'completed', 'A+');
+  assert.deepEqual(find('a')?.course, course('a', 'completed', { grade: 'A+' }));
+  store().updateCourseStatus(1, 'spring', 'a', 'failed', 'F');
+  assert.deepEqual(find('a')?.course, course('a', 'failed', { noCredit: true, grade: 'F' }));
+  store().updateCourseStatus(1, 'spring', 'a', 'failed', null);
+  assert.deepEqual(find('a')?.course, course('a', 'failed', { noCredit: true }));
+  assert.equal('grade' in find('a')!.course, false);
+  store().updateCourseStatus(1, 'spring', 'b', 'completed', 'P');
+  assert.deepEqual(find('b')?.course, course('b', 'completed', { grade: 'P' }));
+
+  const before = JSON.stringify(store().activePlan);
+  store().updateCourseStatus(1, 'spring', 'b', 'completed', 'F');
+  store().updateCourseStatus(1, 'spring', 'b', 'failed', 'B0');
+  store().updateCourseStatus(1, 'spring', 'b', 'completed', 'A' as Grade);
+  store().updateCourseStatus(1, 'spring', 'b', 'completed', 'Z' as Grade);
+  // 수강 중인 학기 과목: 상태 규칙은 같은 상태라 통과하지만 성적이 맞지 않는다
+  store().updateCourseStatus(2, 'spring', 'c', 'enrolled', 'A+');
+  store().updateCourseStatus(3, 'spring', 'd', 'completed', 'A+');
+  assert.equal(JSON.stringify(store().activePlan), before, 'rejected grades change neither status nor grade');
+});
+
+test('a grade-only change on the same status is applied; a status-only change keeps the stored grade', () => {
+  store().setActivePlan(decidedPlan());
+  store().updateCourseStatus(1, 'spring', 'a', 'completed', 'B0');
+  const planBefore = store().activePlan;
+  store().updateCourseStatus(1, 'spring', 'a', 'completed', 'B+');
+  assert.equal(find('a')?.course.grade, 'B+');
+  assert.notStrictEqual(store().activePlan, planBefore, 'the store publishes a new plan');
+  // 같은 성적을 다시 고르면 아무것도 바뀌지 않는다
+  const same = store().activePlan;
+  store().updateCourseStatus(1, 'spring', 'a', 'completed', 'B+');
+  assert.strictEqual(store().activePlan, same);
+  // 성적 없이 상태만: 맞지 않게 된 성적도 지우지 않는다 (읽는 쪽이 가린다)
+  store().updateCourseStatus(1, 'spring', 'a', 'failed');
+  assert.deepEqual(find('a')?.course, course('a', 'failed', { noCredit: true, grade: 'B+' }));
+});
+
+test('undecided plan: the grade follows the same rule and no mark is stored', () => {
+  store().setActivePlan(undecidedPlan());
+  store().updateCourseStatus(3, 'spring', 'd', 'completed', 'C+');
+  assert.deepEqual(find('d')?.course, course('d', 'completed', { grade: 'C+' }));
+  store().updateCourseStatus(3, 'spring', 'd', 'planned', 'C+');
+  assert.deepEqual(find('d')?.course, course('d', 'completed', { grade: 'C+' }), 'planned + a grade is rejected');
+  store().updateCourseStatus(3, 'spring', 'd', 'failed', 'NP');
+  assert.deepEqual(find('d')?.course, course('d', 'failed', { grade: 'NP' }));
+});
+
+test('moving, reverting a move and changing the current semester keep the grade', () => {
+  store().setActivePlan(decidedPlan());
+  store().updateCourseStatus(1, 'spring', 'a', 'completed', 'A0');
+  store().updateCourseStatus(1, 'spring', 'b', 'failed', 'F');
+
+  store().moveCourse(1, 'spring', 3, 'spring', 'a');
+  assert.deepEqual(find('a'), { slot: '3-spring', status: 'planned', noCredit: undefined, course: course('a', 'planned', { grade: 'A0' }) });
+  store().revertMoveCourse({ sourceYear: 1, sourceTerm: 'spring', sourceIndex: 0, destYear: 3, destTerm: 'spring', courseId: 'a', createdDestSemester: false });
+  assert.deepEqual(find('a')?.course, course('a', 'completed', { grade: 'A0' }));
+  store().moveCourse(1, 'spring', 1, 'fall', 'b');
+  assert.deepEqual(find('b')?.course, course('b', 'completed', { grade: 'F' }), 'the mark goes, the stored F stays');
+
+  const snapshot = store().snapshotCurrentSemester()!;
+  store().setCurrentSemester({ kind: 'semester', year: 1, term: 'spring' });
+  assert.deepEqual(find('a')?.course, course('a', 'enrolled', { grade: 'A0' }));
+  store().restoreCurrentSemester(snapshot);
+  assert.deepEqual(find('a')?.course, course('a', 'completed', { grade: 'A0' }));
+  store().setCurrentSemester({ kind: 'done' });
+  assert.deepEqual(
+    store().activePlan?.semesters.flatMap((s) => s.courses.filter((c) => c.grade).map((c) => `${c.id}:${c.status}:${c.grade}`)),
+    ['a:completed:A0', 'b:completed:F']
+  );
+});
+
+test('restoreCourseStatus puts the grade back wherever the course is; the status only in the requested semester (decided plan)', () => {
+  store().setActivePlan(decidedPlan());
+  store().updateCourseStatus(1, 'spring', 'a', 'completed', 'A+');
+  store().moveCourse(1, 'spring', 3, 'spring', 'a');
+
+  // 성적 없음(null)으로 되돌림: 옮긴 자리에서 키가 사라지고 상태는 옮긴 자리의 규칙대로 둔다
+  store().restoreCourseStatus(1, 'spring', 'a', { status: 'completed', noCredit: false, grade: null });
+  assert.deepEqual(find('a'), { slot: '3-spring', status: 'planned', noCredit: undefined, course: course('a', 'planned') });
+  store().restoreCourseStatus(1, 'spring', 'a', { status: 'failed', noCredit: true, grade: 'B0' });
+  assert.deepEqual(find('a')?.course, course('a', 'planned', { grade: 'B0' }));
+  // grade 를 넘기지 않으면 성적은 건드리지 않는다
+  store().restoreCourseStatus(1, 'spring', 'a', { status: 'completed' });
+  assert.deepEqual(find('a')?.course, course('a', 'planned', { grade: 'B0' }));
+
+  // 요청한 학기에 그대로 있으면 상태와 성적을 함께
+  store().updateCourseStatus(1, 'spring', 'b', 'completed', 'C0');
+  store().restoreCourseStatus(1, 'spring', 'b', { status: 'failed', noCredit: true, grade: 'F' });
+  assert.deepEqual(find('b')?.course, course('b', 'failed', { noCredit: true, grade: 'F' }));
+  // 같은 값이면 계획 객체를 바꾸지 않는다
+  const same = store().activePlan;
+  store().restoreCourseStatus(1, 'spring', 'b', { status: 'failed', noCredit: true, grade: 'F' });
+  assert.strictEqual(store().activePlan, same);
+});
+
+test('undecided plan: restoreCourseStatus puts status and grade back wherever the course is', () => {
+  store().setActivePlan(undecidedPlan());
+  store().updateCourseStatus(1, 'spring', 'a', 'completed', 'A+');
+  store().moveCourse(1, 'spring', 3, 'spring', 'a');
+  store().restoreCourseStatus(1, 'spring', 'a', { status: 'failed', noCredit: true, grade: 'NP' });
+  assert.deepEqual(find('a'), { slot: '3-spring', status: 'failed', noCredit: undefined, course: course('a', 'failed', { grade: 'NP' }) });
+});
+
+test('planner sync effects copy only a listed grade into the store (member and guest), next to noCredit', async () => {
+  const [{ readFile }, { resolve }, { gradeField }] = await Promise.all([
+    import('node:fs/promises'),
+    import('node:path'),
+    import('../src/lib/grades'),
+  ]);
+  const text = await readFile(resolve(process.cwd(), 'src/app/(dashboard)/planner/page.tsx'), 'utf8');
+  assert.match(text, /import \{ gradeField \} from '@\/lib\/grades';/);
+  const member = text.slice(text.indexOf('// Transform API plan to store format'), text.indexOf('setActivePlan(storePlan);'));
+  const guestSync = text.slice(text.indexOf('// Sync guest plan to Zustand planStore'), text.indexOf('}, [isGuest, guestActivePlanJson, setActivePlan]);'));
+  assert.ok(member.length > 0 && guestSync.length > 0);
+  assert.match(member, /status: pc\.status,\s*\.\.\.\(pc\.noCredit === true \? \{ noCredit: true \} : \{\}\),\s*\.\.\.gradeField\(pc\.grade\),\s*\};/);
+  assert.match(guestSync, /status: c\.status,\s*\.\.\.\(c\.noCredit === true \? \{ noCredit: true \} : \{\}\),\s*\.\.\.gradeField\(c\.grade\),\s*\}\)\)/);
+
+  // 같은 매핑을 스토어에 넣으면: 'A+' 는 성적으로, 낡은 'A' 는 키 없이
+  const fromServer = (id: string, status: Status, grade: unknown) => ({ ...course(id, status), ...gradeField(grade) });
+  store().setActivePlan({
+    id: 'member-plan',
+    currentSemester: NOW,
+    semesters: [{ year: 1, term: 'spring', courses: [fromServer('a', 'completed', 'A+'), fromServer('b', 'completed', 'A'), fromServer('e', 'completed', null)] }],
+  });
+  assert.equal(find('a')?.course.grade, 'A+');
+  assert.equal('grade' in find('b')!.course, false);
+  assert.equal('grade' in find('e')!.course, false);
+});

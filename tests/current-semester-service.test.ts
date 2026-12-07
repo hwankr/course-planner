@@ -462,3 +462,213 @@ test('completeOnboarding with the real plan service saves the value and is idemp
   assert.deepEqual(statusOf(plan), first);
   assert.equal(plan.saves, 2);
 });
+
+// ============================================
+// 성적 (grade) — 상태 변경 요청에 실린 성적의 저장 · 지움 · 거절, 옮기기 · 수강 중인 학기 변경 뒤의 저장값
+// ============================================
+
+const gradeOf = (plan: FakePlan, semester: number) => plan.semesters[semester].courses[0];
+
+test('updateCourseStatus stores a grade with its status, null removes the key, and a status-only change keeps the stored grade', async (t) => {
+  const { planModel, planService } = await load();
+  const plan = createPlan({ kind: 'semester', year: 2, term: 'spring' });
+  t.mock.method(planModel, 'findById', () => createQuery(plan));
+
+  // 지난 학기 이수 과목에 성적 (저장돼 있던 A+ 를 바꾼다)
+  await planService.updateCourseStatus(planId, 1, 'spring', ids[0], 'completed', 'B+');
+  assert.deepEqual(gradeOf(plan, 0), entry(0, 'completed', { grade: 'B+' }));
+  // null = 지움: 키가 사라진다
+  await planService.updateCourseStatus(planId, 1, 'spring', ids[0], 'completed', null);
+  assert.deepEqual(gradeOf(plan, 0), entry(0, 'completed'));
+  assert.equal('grade' in gradeOf(plan, 0), false);
+  await planService.updateCourseStatus(planId, 1, 'spring', ids[0], 'completed', 'A+');
+  assert.equal(gradeOf(plan, 0).grade, 'A+');
+  // 성적 없이 상태만: 저장된 성적은 그대로 (새 상태와 맞지 않아도 지우지 않는다 — 읽는 쪽이 가린다)
+  await planService.updateCourseStatus(planId, 1, 'spring', ids[0], 'failed');
+  assert.deepEqual(gradeOf(plan, 0), entry(0, 'failed', { grade: 'A+', noCredit: true }));
+  // 미이수 + F, 상태가 같고 성적만 바뀌는 요청도 저장된다
+  await planService.updateCourseStatus(planId, 1, 'spring', ids[0], 'failed', 'F');
+  assert.deepEqual(gradeOf(plan, 0), entry(0, 'failed', { grade: 'F', noCredit: true }));
+  const saves = plan.saves;
+  await planService.updateCourseStatus(planId, 1, 'spring', ids[0], 'failed', 'NP');
+  assert.deepEqual(gradeOf(plan, 0), entry(0, 'failed', { grade: 'NP', noCredit: true }));
+  assert.equal(plan.saves, saves + 1, 'a grade-only change is saved');
+  // 이수로 돌리며 통과 성적 · P
+  await planService.updateCourseStatus(planId, 1, 'spring', ids[0], 'completed', 'P');
+  assert.deepEqual(gradeOf(plan, 0), entry(0, 'completed', { grade: 'P' }));
+  await planService.updateCourseStatus(planId, 1, 'fall', ids[1], 'completed', 'D0');
+  assert.deepEqual(gradeOf(plan, 1), entry(1, 'completed', { grade: 'D0' }));
+  assert.equal(plan.saves, 8);
+  assert.equal(plan.increments, 8, 'a decided plan still compares and raises the version');
+});
+
+test('updateCourseStatus rejects a grade that does not match the new status or is not in the list, and saves nothing', async (t) => {
+  const { planModel, planService, PlanInputError } = await load();
+  const plan = createPlan({ kind: 'semester', year: 2, term: 'spring' });
+  plan.semesters[1].courses[0].noCredit = true;
+  t.mock.method(planModel, 'findById', () => createQuery(plan));
+  const before = JSON.stringify(plan.semesters);
+
+  const rejected: Array<[number, Term, number, Status, string | null, string]> = [
+    [1, 'spring', 0, 'completed', 'F', '성적과 이수 여부가 맞지 않아요.'],
+    [1, 'spring', 0, 'completed', 'NP', '성적과 이수 여부가 맞지 않아요.'],
+    [1, 'spring', 0, 'failed', 'A+', '성적과 이수 여부가 맞지 않아요.'],
+    [1, 'fall', 1, 'failed', 'P', '성적과 이수 여부가 맞지 않아요.'],
+    [1, 'spring', 0, 'completed', 'Z', '성적 값이 올바르지 않아요.'],
+    [1, 'spring', 0, 'completed', 'A', '성적 값이 올바르지 않아요.'],
+    [1, 'spring', 0, 'completed', 'a+', '성적 값이 올바르지 않아요.'],
+    [1, 'spring', 0, 'completed', '', '성적 값이 올바르지 않아요.'],
+    [1, 'fall', 1, 'failed', ' F', '성적 값이 올바르지 않아요.'],
+    // 상태 규칙이 먼저다: 수강 중인 학기 과목은 성적이 맞아도 상태 규칙의 사유로 거절
+    [2, 'spring', 2, 'completed', 'A+', '지난 학기 과목만 이수 여부를 바꿀 수 있어요.'],
+  ];
+  for (const [year, term, index, status, grade, message] of rejected) {
+    await assert.rejects(planService.updateCourseStatus(planId, year, term, ids[index], status, grade), (error: unknown) => {
+      assert.ok(error instanceof PlanInputError, `${year}-${term} ${status} ${grade}`);
+      assert.equal(error.message, message, `${year}-${term} ${status} ${grade}`);
+      return true;
+    });
+  }
+  assert.equal(plan.saves, 0, 'nothing is saved');
+  assert.equal(plan.increments, 0);
+  assert.equal(JSON.stringify(plan.semesters), before, 'neither status nor grade changes');
+});
+
+test('updateCourseStatus in an undecided plan: the same grade rule on the four statuses, never a noCredit', async (t) => {
+  const { planModel, planService, PlanInputError } = await load();
+  const plan = createPlan();
+  t.mock.method(planModel, 'findById', () => createQuery(plan));
+
+  await planService.updateCourseStatus(planId, 2, 'fall', ids[3], 'completed', 'A0');
+  assert.deepEqual(gradeOf(plan, 3), entry(3, 'completed', { grade: 'A0' }));
+  await assert.rejects(planService.updateCourseStatus(planId, 2, 'fall', ids[3], 'planned', 'A0'), PlanInputError);
+  await assert.rejects(planService.updateCourseStatus(planId, 2, 'fall', ids[3], 'enrolled', 'F'), PlanInputError);
+  // 성적 없이 예정으로: 저장값은 남고(읽는 쪽이 가린다), null 이면 지운다
+  await planService.updateCourseStatus(planId, 2, 'fall', ids[3], 'planned');
+  assert.deepEqual(gradeOf(plan, 3), entry(3, 'planned', { grade: 'A0' }));
+  await planService.updateCourseStatus(planId, 2, 'fall', ids[3], 'planned', null);
+  assert.deepEqual(gradeOf(plan, 3), entry(3, 'planned'));
+  await planService.updateCourseStatus(planId, 1, 'fall', ids[1], 'failed', 'F');
+  assert.deepEqual(gradeOf(plan, 1), entry(1, 'failed', { grade: 'F' }));
+  assert.equal(plan.saves, 4);
+  assert.equal(plan.increments, 0, 'saves in an undecided plan are as before');
+  assert.ok(plan.semesters.every((s) => s.courses.every((c) => !('noCredit' in c))));
+});
+
+test('moving a course and changing the current semester keep the stored grade', async (t) => {
+  const { planModel, planService } = await load();
+  const plan = createPlan({ kind: 'semester', year: 2, term: 'spring' });
+  t.mock.method(planModel, 'findById', () => createQuery(plan));
+  await planService.updateCourseStatus(planId, 1, 'fall', ids[1], 'failed', 'F');
+
+  // 지난 학기 → 지난 학기: 이수가 되고 미이수 표시는 지워지지만 성적 F 는 남는다 (상태와 맞지 않아 읽히지 않는다)
+  await planService.moveCourse(planId, 1, 'fall', 1, 'spring', ids[1]);
+  assert.deepEqual(plan.semesters[0].courses.at(-1), entry(1, 'completed', { grade: 'F' }));
+  // 지난 학기 → 뒤 학기: 예정이 되어도 A+ 는 남는다
+  await planService.moveCourse(planId, 1, 'spring', 2, 'fall', ids[0]);
+  assert.deepEqual(plan.semesters[3].courses.at(-1), entry(0, 'planned', { grade: 'A+' }));
+
+  // 수강 중인 학기를 앞으로 · 뒤로 바꿔도 성적은 그대로
+  await planService.setCurrentSemester(planId, { kind: 'semester', year: 1, term: 'spring' });
+  await planService.setCurrentSemester(planId, { kind: 'done' });
+  assert.deepEqual(plan.semesters[3].courses.at(-1), entry(0, 'completed', { grade: 'A+' }), 'A+ matches again once the course is completed');
+  assert.deepEqual(plan.semesters[0].courses.at(-1), entry(1, 'completed', { grade: 'F' }));
+  const grades = plan.semesters.flatMap((s) => s.courses.filter((c) => c.grade).map((c) => `${c.course.toString()}=${c.grade}`));
+  assert.deepEqual(grades, [`${ids[1]}=F`, `${ids[0]}=A+`]);
+});
+
+test('findByUserForAdmin returns the plan without any grade, leaving the student read and the stored plan untouched', async (t) => {
+  const { planModel, planService } = await load();
+  const plan = createPlan({ kind: 'semester', year: 2, term: 'spring' });
+  plan.semesters[1].courses[0].grade = 'F';
+  plan.semesters[1].courses[0].noCredit = true;
+  plan.semesters[3].courses[1].grade = 'B0';
+  // 학기 · 과목 객체의 얕은 복사 (ObjectId 는 그대로 둔다)
+  const source = plan.semesters.map((s) => ({ ...s, courses: s.courses.map((c) => ({ ...c })) }));
+  t.mock.method(planModel, 'findOne', (() => createQuery(plan)) as unknown as (filter: unknown) => Promise<unknown>);
+
+  const admin = (await planService.findByUserForAdmin(userId)) as unknown as FakePlan;
+  assert.ok(admin);
+  assert.ok(admin.semesters.every((s) => s.courses.every((c) => !('grade' in c))), 'no grade key in the admin response');
+  // 그 밖의 필드와 모양은 그대로 (성적만 빠진다)
+  const withoutGrades = source.map((s) => ({ ...s, courses: s.courses.map(({ course, status, category, noCredit }) => ({ course, status, category, ...(noCredit ? { noCredit } : {}) })) }));
+  assert.deepEqual(admin.semesters, withoutGrades);
+  assert.deepEqual(admin.currentSemester, plan.currentSemester);
+  assert.equal(String(admin._id), planId);
+  assert.equal(String(admin.user), userId);
+  // JSON 응답에도 성적이 없다
+  assert.doesNotMatch(JSON.stringify({ success: true, data: admin }), /"grade"/);
+
+  // 학생 본인의 조회와 저장된 계획은 그대로
+  assert.deepEqual(plan.semesters, source);
+  const own = (await planService.findByUser(userId)) as unknown as FakePlan;
+  assert.equal(own.semesters[0].courses[0].grade, 'A+');
+  assert.equal(plan.saves, 0);
+
+  t.mock.method(planModel, 'findOne', (() => createQuery(null)) as unknown as (filter: unknown) => Promise<unknown>);
+  assert.equal(await planService.findByUserForAdmin(userId), null);
+
+  // 타입(tsc 가 확인): 관리자 조회는 읽기 전용 보기다 — Mongoose 문서 메서드와 과목 성적이 없다
+  const probe = (view: NonNullable<Awaited<ReturnType<typeof planService.findByUserForAdmin>>>) => {
+    // @ts-expect-error -- 문서 메서드(save)가 없다
+    const save = view.save;
+    // @ts-expect-error -- 과목에 성적이 없다
+    const grade = view.semesters[0].courses[0].grade;
+    // @ts-expect-error -- 읽기 전용이다
+    view.semesters[0].courses[0].status = 'completed';
+    return [save, grade];
+  };
+  assert.equal(typeof probe, 'function');
+});
+
+test('the admin plan route reads the plan through the grade-free service read', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { resolve } = await import('node:path');
+  const text = await readFile(resolve(process.cwd(), 'src/app/api/admin/users/[id]/plan/route.ts'), 'utf8');
+  assert.match(text, /^\/\*\*\r?\n \* @api-separable\r?\n \* @endpoint GET \/api\/admin\/users\/:id\/plan[^\n]*\n \* @service planService\.findByUserForAdmin\r?\n/);
+  assert.match(text, /const plan = await planService\.findByUserForAdmin\(id\);/);
+  assert.doesNotMatch(text, /planService\.findByUser\(/);
+});
+
+test('anonymous department plans carry no grade (the detail picks its fields)', async (t) => {
+  const [{ statisticsService }, models, { createAnonymousPlanId }, { statsCache }] = await Promise.all([
+    import('../src/services/statistics.service'),
+    import('../src/models'),
+    import('../src/lib/security/anonymous-plan-id'),
+    import('../src/lib/cache'),
+  ]);
+  const departmentId = '64c000000000000000000009';
+  const official = (index: number, credits = 3) => ({ _id: new mongoose.Types.ObjectId(ids[index]), code: `C${index}`, name: `과목 ${index}`, credits, category: 'major_elective', createdBy: null });
+  const stored = {
+    _id: new mongoose.Types.ObjectId(planId),
+    user: new mongoose.Types.ObjectId(userId),
+    semesters: [
+      { year: 1, term: 'spring', courses: [{ course: official(0), status: 'completed', grade: 'A+', category: 'major_required' }, { course: official(1), status: 'failed', grade: 'F', noCredit: true }] },
+      { year: 1, term: 'fall', courses: [{ course: official(2), status: 'completed', grade: 'B0' }] },
+    ],
+  };
+  t.mock.method(models.User, 'find', (() => createQuery([{ _id: stored.user }])) as never);
+  t.mock.method(models.Plan, 'find', (() => createQuery([stored])) as never);
+  t.mock.method(models.Plan, 'findById', (() => createQuery(stored)) as never);
+  t.mock.method(models.DepartmentCurriculum, 'find', (() => ({ sort: () => ({ select: () => ({ lean: async () => [] }) }) })) as never);
+  const clearCache = () => {
+    statsCache.invalidatePrefix(`anon-plan-detail:${departmentId}:`);
+    statsCache.invalidate(`dept-plans:${departmentId}`);
+  };
+  clearCache();
+  t.after(clearCache);
+
+  const anonymousId = createAnonymousPlanId(planId, departmentId, process.env.NEXTAUTH_SECRET!);
+  const detail = await statisticsService.getAnonymousPlanDetail(anonymousId, departmentId);
+  assert.ok(detail);
+  assert.deepEqual(detail.semesters, [
+    { year: 1, term: 'spring', courses: [
+      { code: 'C0', name: '과목 0', credits: 3, category: 'major_required' },
+      { code: 'C1', name: '과목 1', credits: 3, category: 'major_elective' },
+    ] },
+    { year: 1, term: 'fall', courses: [{ code: 'C2', name: '과목 2', credits: 3, category: 'major_elective' }] },
+  ]);
+  const list = await statisticsService.getAnonymousPlans(departmentId, 'someone-else', 1, 10);
+  assert.deepEqual(list.plans, [{ anonymousId, totalCredits: 9, totalCourses: 3, semesterCount: 2 }]);
+  assert.doesNotMatch(JSON.stringify({ detail, list }), /"grade"|"status"|"noCredit"|A\+|"B0"/);
+});

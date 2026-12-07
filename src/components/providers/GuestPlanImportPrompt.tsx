@@ -17,6 +17,7 @@ import { useGuestStore } from '@/stores/guestStore';
 import { useToastStore } from '@/stores/toastStore';
 import { planKeys } from '@/hooks/usePlans';
 import { hasNoCreditMark, parseCurrentSemester, semesterPosition } from '@/lib/currentSemester';
+import { effectiveGrade, statusForGrade } from '@/lib/grades';
 import type { IPlan } from '@/types';
 
 async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
@@ -54,7 +55,8 @@ const courseIdOf = (entry: IPlan['semesters'][number]['courses'][number]) =>
 /**
  * 비회원 계획을 회원 계획으로 가져온다. 돌려주는 값 = 마지막으로 받은 회원 계획.
  * 학기 만들기 · 직접 만든 과목 만들기 · 과목 넣기가 실패하면 그 오류로 멈춘다(진행 기록으로 이어 간다).
- * 상태 저장(PATCH .../courses/status)의 실패는 그 과목의 상태만 빠지고 다음 과목으로 간다.
+ * 상태 저장(PATCH .../courses/status)의 실패는 그 과목의 상태만 빠지고 다음 과목으로 간다. 다만 성적을 실은 상태 저장이
+ * 실패하면 그 오류로 멈춘다(비회원 원본과 진행 기록이 남아 다시 가져올 때 성적을 다시 보낸다).
  * 상태는 이번 실행에서 넣었거나 원래 학기에 그대로 있는 과목에만 보낸다 — 그 사이 다른 학기로 옮겨진 과목은 가져온 것으로만 센다.
  */
 export async function runGuestPlanImport({
@@ -96,18 +98,25 @@ export async function runGuestPlanImport({
       counts.imported++;
       // 이어서 가져올 때 그 사이 다른 학기로 옮겨진 과목: 상태를 보내지 않는다(원래 학기로 보내면 서버가 거절한다)
       if (holder && (holder.year !== semester.year || holder.term !== semester.term)) continue;
-      // 정해진 계획: 서버가 학기 위치로 정한 상태에 지난 학기 미이수 표시만 더한다(비회원 계획이 고르지 않은 계획이면 status 만 본다).
-      // 고르지 않은 계획: 지금처럼 비회원 상태를 그대로 보낸다.
+      // 성적은 상태와 맞는 비회원 성적(effectiveGrade)만 옮긴다.
+      // 정해진 계획: 지난 학기 과목에 성적이 있으면 성적이 뜻하는 상태와 함께 보낸다. 없으면 서버가 학기 위치로 정한 상태에
+      // 지난 학기 미이수 표시만 더한다(비회원 계획이 고르지 않은 계획이면 status 만 본다).
+      // 고르지 않은 계획: 지금처럼 비회원 상태를 그대로 보내고, 성적이 있으면 덧붙인다(그 성적은 이 상태와 맞는다).
+      const grade = effectiveGrade(course);
+      const past = memberCurrent !== null && semesterPosition(semester, memberCurrent) === 'past';
       const status = memberCurrent
-        ? hasNoCreditMark(course, guestCurrent !== null) && semesterPosition(semester, memberCurrent) === 'past' ? 'failed' : null
+        ? past && grade ? statusForGrade(grade) : hasNoCreditMark(course, guestCurrent !== null) && past ? 'failed' : null
         : course.status !== 'planned' ? course.status : null;
       if (!status) continue;
       try {
         current = await send<IPlan>(`/api/plans/${current._id}/courses/status`, 'PATCH', {
-          year: semester.year, term: semester.term, courseId, status,
+          year: semester.year, term: semester.term, courseId, status, ...(grade ? { grade } : {}),
         });
-      } catch {
-        // 이 과목의 상태만 빠진다 — 과목은 이미 들어갔고 가져오기는 이어 간다
+      } catch (cause) {
+        // 성적을 실은 요청의 실패는 그 오류로 멈춘다 — 이어 가면 완료 처리가 성적의 유일한 사본인 비회원 원본을 지운다.
+        // 다시 가져오면 과목은 이미 이 학기에 있어 넣지 않고 성적을 다시 보낸다.
+        if (grade) throw cause;
+        // 성적이 없는 상태 요청: 이 과목의 상태만 빠진다 — 과목은 이미 들어갔고 가져오기는 이어 간다
       }
     }
   }

@@ -317,3 +317,188 @@ test('guest: mutate and mutateAsync of useSetCurrentSemester do the same thing a
   useGuestStore.setState({ isGuest: false });
   queryClient.clear();
 });
+
+// ============================================
+// 성적 (grade) — 비회원 계획
+// ============================================
+
+type Grade = import('../src/lib/grades').Grade;
+const storedCourse = (id: string) => {
+  for (const s of stored()?.semesters ?? []) {
+    const found = s.courses.find((c) => c.id === id);
+    if (found) return found;
+  }
+  return null;
+};
+
+test('guest: a grade is stored with its status (also in guest-plans), null removes the key, a mismatched or unknown grade changes nothing', () => {
+  guest().setCurrentSemester('guest-plan-1', NOW);
+  guest().updateCourseStatus('guest-plan-1', 1, 'spring', 'a', 'completed', 'A+');
+  assert.deepEqual(find('a')?.course, course('a', 'completed', { grade: 'A+' }));
+  assert.deepEqual(storedCourse('a'), course('a', 'completed', { grade: 'A+' }));
+  guest().updateCourseStatus('guest-plan-1', 1, 'spring', 'b', 'failed', 'F');
+  assert.deepEqual(storedCourse('b'), course('b', 'failed', { noCredit: true, grade: 'F' }));
+  // 상태가 같고 성적만
+  guest().updateCourseStatus('guest-plan-1', 1, 'spring', 'a', 'completed', 'B0');
+  assert.equal(storedCourse('a')?.grade, 'B0');
+  // null = 지움: 저장값에도 키가 없다
+  guest().updateCourseStatus('guest-plan-1', 1, 'spring', 'a', 'completed', null);
+  assert.equal('grade' in find('a')!.course, false);
+  assert.equal('grade' in storedCourse('a')!, false);
+  assert.doesNotMatch(JSON.stringify(stored()?.semesters[0].courses[0]), /grade/);
+
+  const before = memory.get('guest-plans');
+  guest().updateCourseStatus('guest-plan-1', 1, 'spring', 'a', 'completed', 'F');
+  guest().updateCourseStatus('guest-plan-1', 1, 'spring', 'b', 'failed', 'A+');
+  guest().updateCourseStatus('guest-plan-1', 1, 'spring', 'a', 'completed', 'A' as Grade);
+  guest().updateCourseStatus('guest-plan-1', 2, 'spring', 'c', 'enrolled', 'A+');
+  assert.equal(memory.get('guest-plans'), before, 'rejected grades change nothing');
+  // 성적 없이 상태만: 저장된 성적은 그대로
+  guest().updateCourseStatus('guest-plan-1', 1, 'spring', 'b', 'completed');
+  assert.deepEqual(storedCourse('b'), course('b', 'completed', { grade: 'F' }));
+});
+
+test('guest: moving and changing the current semester keep the grade; an undecided plan follows the same grade rule', async () => {
+  guest().setCurrentSemester('guest-plan-1', NOW);
+  guest().updateCourseStatus('guest-plan-1', 1, 'spring', 'a', 'completed', 'A0');
+  guest().moveCourse('guest-plan-1', 1, 'spring', 3, 'fall', 'a');
+  assert.deepEqual(find('a'), { slot: '3-fall', course: course('a', 'planned', { grade: 'A0' }) });
+  guest().setCurrentSemester('guest-plan-1', { kind: 'done' });
+  assert.deepEqual(storedCourse('a'), course('a', 'completed', { grade: 'A0' }));
+
+  await reopen(currentRaw(basePlan()));
+  guest().updateCourseStatus('guest-plan-1', 3, 'spring', 'd', 'completed', 'D+');
+  assert.deepEqual(storedCourse('d'), course('d', 'completed', { grade: 'D+' }));
+  guest().updateCourseStatus('guest-plan-1', 3, 'spring', 'd', 'planned', 'D+');
+  assert.deepEqual(storedCourse('d'), course('d', 'completed', { grade: 'D+' }));
+  guest().moveCourse('guest-plan-1', 3, 'spring', 4, 'spring', 'd');
+  assert.deepEqual(storedCourse('d'), course('d', 'completed', { grade: 'D+' }));
+});
+
+test('guest: saves are read as they are (old grade strings included); the planner view keeps only a listed grade', async (t) => {
+  const [{ useGuestStore }, { useMyPlan }] = await Promise.all([import('../src/stores/guestStore'), import('../src/hooks/usePlans')]);
+  const saved = basePlan(NOW);
+  saved.semesters[0].courses = [
+    course('a', 'completed', { grade: 'A+' }),
+    course('b', 'failed', { noCredit: true, grade: 'A' as Grade }),
+  ];
+  saved.semesters[2].courses = [course('d', 'planned', { grade: 'B0' })];
+  await reopen(currentRaw(saved));
+  assert.deepEqual(guest().plan, saved, 'the stored grade strings are kept as they are');
+  assert.deepEqual(readPersistedGuestPlan({ plan: saved }), saved);
+
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => assert.fail('a guest must not call the server'));
+  const queryClient = new QueryClient();
+  type Data = ReturnType<typeof useMyPlan>['data'];
+  let data: Data;
+  const Probe = ({ onRender }: { onRender: (value: Data) => void }) => {
+    onRender(useMyPlan().data);
+    return null;
+  };
+  const initial = useGuestStore.getInitialState();
+  initial.isGuest = true;
+  try {
+    renderToStaticMarkup(createElement(QueryClientProvider, { client: queryClient }, createElement(Probe, { onRender: (value) => (data = value) })));
+  } finally {
+    initial.isGuest = false;
+  }
+  const courses = data!.semesters.flatMap((s) => s.courses.map((c) => c as unknown as Record<string, unknown>));
+  // 목록에 있는 성적만 키로 둔다 (상태와 맞는지는 화면이 effectiveGrade 로 본다)
+  assert.deepEqual(courses.map((c) => ['grade' in c, c.grade]), [[true, 'A+'], [false, undefined], [false, undefined], [true, 'B0']]);
+  assert.equal(fetchMock.mock.callCount(), 0);
+  queryClient.clear();
+});
+
+test('guest: useUpdateCourseStatus carries the grade to the guest plan and the planner store without calling the server', async (t) => {
+  const [{ useGuestStore }, { useUpdateCourseStatus }] = await Promise.all([
+    import('../src/stores/guestStore'),
+    import('../src/hooks/useCourseStatus'),
+  ]);
+  guest().setCurrentSemester('guest-plan-1', NOW);
+  const plan = guest().plan!;
+  usePlanStore.getState().setActivePlan({ id: plan.id, currentSemester: NOW, semesters: structuredClone(plan.semesters) });
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => assert.fail('a guest must not call the server'));
+  const queryClient = new QueryClient();
+  type Mutation = ReturnType<typeof useUpdateCourseStatus>;
+  let mutation!: Mutation;
+  const Probe = ({ onRender }: { onRender: (value: Mutation) => void }) => {
+    onRender(useUpdateCourseStatus());
+    return null;
+  };
+  const initial = useGuestStore.getInitialState();
+  initial.isGuest = true;
+  try {
+    renderToStaticMarkup(createElement(QueryClientProvider, { client: queryClient }, createElement(Probe, { onRender: (value) => (mutation = value) })));
+  } finally {
+    initial.isGuest = false;
+  }
+  const planCourse = (id: string) => usePlanStore.getState().activePlan?.semesters.flatMap((s) => s.courses).find((c) => c.id === id);
+
+  await mutation.mutateAsync({ planId: plan.id, year: 1, term: 'spring', courseId: 'a', status: 'failed', grade: 'NP' });
+  assert.deepEqual(storedCourse('a'), course('a', 'failed', { noCredit: true, grade: 'NP' }));
+  assert.deepEqual(planCourse('a'), course('a', 'failed', { noCredit: true, grade: 'NP' }));
+  await mutation.mutateAsync({ planId: plan.id, year: 1, term: 'spring', courseId: 'a', status: 'completed', grade: null });
+  assert.deepEqual(storedCourse('a'), course('a', 'completed'));
+  assert.deepEqual(planCourse('a'), course('a', 'completed'));
+  // 성적 없이 상태만: 둘 다 성적을 건드리지 않는다
+  await mutation.mutateAsync({ planId: plan.id, year: 1, term: 'spring', courseId: 'b', status: 'failed', grade: 'F' });
+  await mutation.mutateAsync({ planId: plan.id, year: 1, term: 'spring', courseId: 'b', status: 'completed' });
+  assert.deepEqual(storedCourse('b'), course('b', 'completed', { grade: 'F' }));
+  assert.deepEqual(planCourse('b'), course('b', 'completed', { grade: 'F' }));
+  assert.equal(fetchMock.mock.callCount(), 0);
+  queryClient.clear();
+});
+
+test('guest: a rejected or no-change status request does not touch the plan — no new plan object, no subscriber call, no guest-plans write', (t) => {
+  const writes = t.mock.method(localStorage, 'setItem');
+  let notified = 0;
+  t.after(useGuestPlanStore.subscribe(() => void (notified += 1)));
+  /** 요청마다: 계획 객체가 그대로이고, 구독 알림 0, 저장 쓰기 0 */
+  const expectUntouched = (requests: Array<[string, () => void]>) => {
+    const plan = guest().plan;
+    const raw = memory.get('guest-plans');
+    notified = 0;
+    writes.mock.resetCalls();
+    for (const [label, run] of requests) {
+      run();
+      assert.strictEqual(guest().plan, plan, `${label}: same plan object`);
+      assert.equal(notified, 0, `${label}: no subscriber call`);
+      assert.equal(writes.mock.callCount(), 0, `${label}: no storage write`);
+    }
+    assert.equal(memory.get('guest-plans'), raw);
+  };
+
+  // 고르지 않은 계획 (basePlan)
+  expectUntouched([
+    ['planned + grade', () => guest().updateCourseStatus('guest-plan-1', 3, 'spring', 'd', 'planned', 'A+')],
+    ['same status', () => guest().updateCourseStatus('guest-plan-1', 3, 'spring', 'd', 'planned')],
+    ['clear a missing grade', () => guest().updateCourseStatus('guest-plan-1', 2, 'spring', 'c', 'enrolled', null)],
+  ]);
+
+  // 정해진 계획 (2학년 1학기) — a 에 A+ 를 넣어 둔다
+  guest().setCurrentSemester('guest-plan-1', NOW);
+  guest().updateCourseStatus('guest-plan-1', 1, 'spring', 'a', 'completed', 'A+');
+  expectUntouched([
+    // 거절: 상태와 맞지 않는 성적 · 목록에 없는 성적 · 상태 규칙이 거절(수강 중인 학기 · 지난 학기의 예정) · 없는 과목 · 없는 학기
+    ['completed + F', () => guest().updateCourseStatus('guest-plan-1', 1, 'spring', 'a', 'completed', 'F')],
+    ['unknown grade', () => guest().updateCourseStatus('guest-plan-1', 1, 'spring', 'a', 'completed', 'A' as Grade)],
+    ['current semester', () => guest().updateCourseStatus('guest-plan-1', 2, 'spring', 'c', 'completed', 'A+')],
+    ['past course to planned', () => guest().updateCourseStatus('guest-plan-1', 1, 'spring', 'a', 'planned')],
+    ['missing course', () => guest().updateCourseStatus('guest-plan-1', 1, 'spring', 'zz', 'completed', 'A+')],
+    ['missing semester', () => guest().updateCourseStatus('guest-plan-1', 4, 'fall', 'a', 'completed', 'A+')],
+    // 결과가 지금과 같음: 같은 상태 + 같은 성적 · 성적 없이 같은 상태 · 성적이 없는 과목의 지움
+    ['same status and grade', () => guest().updateCourseStatus('guest-plan-1', 1, 'spring', 'a', 'completed', 'A+')],
+    ['same status, grade kept', () => guest().updateCourseStatus('guest-plan-1', 1, 'spring', 'a', 'completed')],
+    ['clear a missing grade', () => guest().updateCourseStatus('guest-plan-1', 1, 'spring', 'b', 'failed', null)],
+  ]);
+
+  // 대조: 실제로 바뀌는 요청은 한 번 알리고 한 번 쓴다
+  const plan = guest().plan;
+  notified = 0;
+  writes.mock.resetCalls();
+  guest().updateCourseStatus('guest-plan-1', 1, 'spring', 'a', 'completed', 'B0');
+  assert.notStrictEqual(guest().plan, plan);
+  assert.equal(notified, 1);
+  assert.equal(writes.mock.callCount(), 1);
+  assert.equal(storedCourse('a')?.grade, 'B0');
+});

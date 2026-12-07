@@ -1,7 +1,7 @@
 /**
  * @api-separable
- * @endpoint GET /api/admin/users/:id/plan - 사용자 수강계획 조회 (관리자)
- * @service planService.findByUser
+ * @endpoint GET /api/admin/users/:id/plan - 사용자 수강계획 조회 (관리자, 과목 성적 제외)
+ * @service planService.findByUserForAdmin
  * @migration-notes Express 변환 시: app.get('/api/admin/users/:id/plan', ...)
  */
 
@@ -33,7 +33,7 @@ export async function GET(_request: Request, { params }: RouteParams) {
       return invalidIdResponse('사용자 ID');
     }
 
-    const plan = await planService.findByUser(id);
+    const plan = await planService.findByUserForAdmin(id);
 
     return NextResponse.json({ success: true, data: plan });
   } catch (error) {

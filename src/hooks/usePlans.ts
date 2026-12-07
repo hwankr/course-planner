@@ -6,6 +6,7 @@ import { useGuestStore } from '@/stores/guestStore';
 import { useGuestPlanStore } from '@/stores/guestPlanStore';
 import { usePlanStore } from '@/stores/planStore';
 import { applyCurrentSemester, parseCurrentSemester, sameCurrentSemester } from '@/lib/currentSemester';
+import { gradeField } from '@/lib/grades';
 import { graduationRequirementKeys } from './useGraduationRequirements';
 import type {
   IPlan,
@@ -182,6 +183,7 @@ export function useMyPlan(options?: { enabled?: boolean }) {
           } as unknown as IPlan['semesters'][number]['courses'][number]['course'],
           status: c.status,
           ...(c.noCredit ? { noCredit: true } : {}),
+          ...gradeField(c.grade),
         })),
       })),
       currentSemester: parseCurrentSemester(plan.currentSemester),

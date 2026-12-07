@@ -71,6 +71,11 @@ const CATEGORY_LABELS: Record<string, string> = {
 const MAJOR_CATEGORIES = ['major_required', 'major_compulsory', 'major_elective'];
 const GENERAL_CATEGORIES = ['general_required', 'general_elective'];
 
+/** 전공 이수구분(전공핵심 · 전공필수 · 전공선택)인가 — 아래 계산과 같은 판정 */
+export function isMajorCategory(category: string | null | undefined): boolean {
+  return !!category && MAJOR_CATEGORIES.includes(category);
+}
+
 /**
  * Compute graduation delta from known course data.
  * Does NOT need before/after state snapshots -- calculates directly.

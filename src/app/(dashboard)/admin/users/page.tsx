@@ -66,7 +66,6 @@ interface PlanCourse {
     category?: string;
   };
   status: 'planned' | 'enrolled' | 'completed' | 'failed';
-  grade?: string;
   category?: string;
 }
 

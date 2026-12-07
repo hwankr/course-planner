@@ -7,6 +7,7 @@ import { useGuestStore } from '@/stores/guestStore';
 import { useGuestPlanStore } from '@/stores/guestPlanStore';
 import { graduationRequirementKeys } from './useGraduationRequirements';
 import { planKeys } from './usePlans';
+import { parseGrade, type Grade } from '@/lib/grades';
 import type { ApiResponse, IPlan, Term } from '@/types';
 
 // ============================================
@@ -19,7 +20,8 @@ interface UpdateCourseStatusInput {
   term: Term;
   courseId: string;
   status: 'planned' | 'enrolled' | 'completed' | 'failed';
-  grade?: string;
+  /** 성적. 없음 = 그대로, null = 지움 (본문에 null 로 실린다) */
+  grade?: Grade | null;
 }
 
 interface CourseStatusMutationContext {
@@ -28,6 +30,8 @@ interface CourseStatusMutationContext {
   previousStatus: UpdateCourseStatusInput['status'] | undefined;
   /** 요청 전 미이수 표시 (실패하면 status 와 함께 돌린다) */
   previousNoCredit: boolean;
+  /** 요청 전 저장된 성적 (없었으면 null). 요청에 성적이 없었으면 undefined — 되돌릴 것이 없다 */
+  previousGrade: Grade | null | undefined;
   release: () => void;
 }
 
@@ -98,7 +102,8 @@ export function createCourseStatusMutationHandlers(queryClient: QueryClient) {
           variables.year,
           variables.term,
           variables.courseId,
-          variables.status
+          variables.status,
+          variables.grade
         );
 
         return {
@@ -106,6 +111,7 @@ export function createCourseStatusMutationHandlers(queryClient: QueryClient) {
           courseId: variables.courseId,
           previousStatus,
           previousNoCredit: previousCourse?.noCredit === true,
+          previousGrade: variables.grade === undefined ? undefined : parseGrade(previousCourse?.grade),
           release,
         };
       } catch (error) {
@@ -123,10 +129,12 @@ export function createCourseStatusMutationHandlers(queryClient: QueryClient) {
       const { activePlan, restoreCourseStatus } = usePlanStore.getState();
       if (!activePlan || activePlan.id !== context.planId) return;
 
-      // status 와 noCredit 을 요청 전 값으로 (수강 중인 학기가 정해진 계획에서는 과목이 요청한 학기에 그대로 있을 때만)
+      // status 와 noCredit 을 요청 전 값으로 (수강 중인 학기가 정해진 계획에서는 과목이 요청한 학기에 그대로 있을 때만).
+      // 성적을 실은 요청이었으면 성적도 요청 전 값으로 (과목이 어느 학기에 있든)
       restoreCourseStatus(variables.year, variables.term, context.courseId, {
         status: context.previousStatus,
         noCredit: context.previousNoCredit,
+        grade: context.previousGrade,
       });
     },
     onSuccess: () => {
@@ -178,8 +186,8 @@ export function useUpdateCourseStatus() {
     return {
       ...apiMutation,
       mutateAsync: async (input: UpdateCourseStatusInput) => {
-        guestUpdateStatus(input.planId, input.year, input.term, input.courseId, input.status);
-        updateStoreStatus(input.year, input.term, input.courseId, input.status);
+        guestUpdateStatus(input.planId, input.year, input.term, input.courseId, input.status, input.grade);
+        updateStoreStatus(input.year, input.term, input.courseId, input.status, input.grade);
         return { _id: { toString: () => input.planId } } as unknown as IPlan;
       },
       isPending: false,

@@ -9,7 +9,15 @@ import type { ClientSession } from 'mongoose';
 import { DEFAULT_CURRICULUM_YEAR } from '@/lib/constants';
 import { Plan, Course, DepartmentCurriculum, User } from '@/models';
 import type { IPlanDocument } from '@/models';
-import type { AddCourseToSemesterInput, CurrentSemester, RequirementCategory, Term } from '@/types';
+import type {
+  AddCourseToSemesterInput,
+  CurrentSemester,
+  IPlan,
+  PlannedCourse,
+  RequirementCategory,
+  SemesterPlan,
+  Term,
+} from '@/types';
 import {
   applyCurrentSemesterInPlace,
   courseStateOnAdd,
@@ -20,6 +28,7 @@ import {
   type CourseStateAccessor,
   type CourseStatus,
 } from '@/lib/currentSemester';
+import { gradeOnStatusChange } from '@/lib/grades';
 
 /**
  * Version error retry wrapper for Mongoose optimistic concurrency control.
@@ -200,6 +209,31 @@ const POPULATE_COURSES_DETAIL = {
 async function findByUser(userId: string): Promise<IPlanDocument | null> {
   await connectDB();
   return Plan.findOne({ user: userId }).populate(POPULATE_COURSES).lean();
+}
+
+/** 관리자용 계획 읽기 결과 — Mongoose 문서 메서드가 없는 평범한 읽기 전용 객체이고, 과목에 성적(grade)이 없다 */
+export type AdminPlannedCourse = Readonly<Omit<PlannedCourse, 'grade'>>;
+export type AdminSemesterPlan = Readonly<Omit<SemesterPlan, 'courses'>> & { readonly courses: ReadonlyArray<AdminPlannedCourse> };
+export type AdminPlanView = Readonly<Omit<IPlan, 'semesters'>> & { readonly semesters: ReadonlyArray<AdminSemesterPlan> };
+
+/**
+ * 관리자용 계획 조회 — findByUser 와 같은 계획에서 과목 성적(grade)만 뺀다 (성적은 학생 본인만 본다).
+ * 다른 필드와 모양은 findByUser 와 같다.
+ */
+async function findByUserForAdmin(userId: string): Promise<AdminPlanView | null> {
+  const plan = await findByUser(userId);
+  if (!plan) return null;
+  return {
+    ...plan,
+    semesters: plan.semesters.map((semester) => ({
+      ...semester,
+      courses: semester.courses.map((course): AdminPlannedCourse => {
+        const withoutGrade = { ...course };
+        delete withoutGrade.grade;
+        return withoutGrade;
+      }),
+    })),
+  };
 }
 
 /**
@@ -387,6 +421,8 @@ async function removeCourseFromSemester(
  * - 수강 중인 학기가 정해진 계획: 지난 학기 과목의 'completed' · 'failed' 만 받는다(같은 상태로의 요청은 변화 없이 성공).
  *   그 밖에는 PlanInputError (사용자용 사유). noCredit(미이수 표시)은 'failed' 면 true, 'completed' 면 지운다.
  * - 아직 고르지 않은 계획: 네 값을 모두 받는다. noCredit 은 쓰지 않고, 남아 있으면 지운다('failed' 여도).
+ * - 성적(grade): 상태 규칙을 통과한 뒤 성적 규칙(gradeOnStatusChange)을 따른다. 없음 = 그대로, null = 지움,
+ *   성적 값은 새 상태와 맞을 때만 저장한다. 거절이면 PlanInputError 이고 아무것도 저장하지 않는다.
  */
 async function updateCourseStatus(
   planId: string,
@@ -394,7 +430,7 @@ async function updateCourseStatus(
   term: Term,
   courseId: string,
   status: 'planned' | 'enrolled' | 'completed' | 'failed',
-  grade?: string
+  grade?: string | null
 ): Promise<IPlanDocument | null> {
   await connectDB();
 
@@ -422,9 +458,17 @@ async function updateCourseStatus(
     if (!change.ok) {
       throw new PlanInputError(change.reason);
     }
+    const gradeChange = gradeOnStatusChange(change.state.status, grade);
+    if (gradeChange.kind === 'reject') {
+      throw new PlanInputError(gradeChange.reason);
+    }
 
     documentCourseState.write(courseEntry, change.state);
-    if (grade) courseEntry.grade = grade;
+    // 성적은 상태 규칙이 건드리지 않는다 — 요청에 실린 성적만 쓰고 지운다(지우면 Mongoose 는 $unset)
+    if (gradeChange.kind !== 'keep') {
+      const nextGrade = gradeChange.kind === 'set' ? gradeChange.grade : undefined;
+      if (readField(courseEntry, 'grade') !== nextGrade) writeField(courseEntry, 'grade', nextGrade);
+    }
 
     // 정해진 계획: 이 판단은 읽은 수강 중인 학기에 기댄다. 저장이 버전을 비교하고 올려, 그 사이 값이 바뀌었으면
     // VersionError → 다시 읽어 판단한다(정해지지 않은 계획의 저장은 예전과 같다)
@@ -689,6 +733,7 @@ async function deleteAllByUser(userId: string, session?: ClientSession): Promise
 
 export const planService = {
   findByUser,
+  findByUserForAdmin,
   findOrCreateByUser,
   findById,
   addSemester,

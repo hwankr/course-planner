@@ -31,6 +31,7 @@ import { Button } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { DEFAULT_CURRICULUM_YEAR } from '@/lib/constants';
 import { courseStateOnAdd, guessCurrentSemester, parseCurrentSemester } from '@/lib/currentSemester';
+import { gradeField } from '@/lib/grades';
 import type { ApiResponse, CurrentSemester, Term, ICourse, RequirementCategory } from '@/types';
 import { useToastStore } from '@/stores/toastStore';
 import { useGuestGraduationStore } from '@/stores/guestGraduationStore';
@@ -484,6 +485,7 @@ export default function PlannerPage() {
               departmentId: pc.departmentId?.toString() ?? (typeof course.department === 'string' ? course.department : course.department?._id?.toString()),
               status: pc.status,
               ...(pc.noCredit === true ? { noCredit: true } : {}),
+              ...gradeField(pc.grade),
             };
           }),
         })),
@@ -500,10 +502,10 @@ export default function PlannerPage() {
       const guestPlan = JSON.parse(guestActivePlanJson);
       setActivePlan({
         id: guestPlan.id,
-        semesters: guestPlan.semesters.map((sem: { year: number; term: string; courses: Array<{ id: string; code: string; name: string; credits: number; category?: string; departmentId?: string; status: string; noCredit?: boolean }> }) => ({
+        semesters: guestPlan.semesters.map((sem: { year: number; term: string; courses: Array<{ id: string; code: string; name: string; credits: number; category?: string; departmentId?: string; status: string; noCredit?: boolean; grade?: unknown }> }) => ({
           year: sem.year,
           term: sem.term,
-          courses: sem.courses.map((c: { id: string; code: string; name: string; credits: number; category?: string; departmentId?: string; status: string; noCredit?: boolean }) => ({
+          courses: sem.courses.map((c: { id: string; code: string; name: string; credits: number; category?: string; departmentId?: string; status: string; noCredit?: boolean; grade?: unknown }) => ({
             id: c.id,
             code: c.code,
             name: c.name,
@@ -512,6 +514,7 @@ export default function PlannerPage() {
             departmentId: c.departmentId,
             status: c.status,
             ...(c.noCredit === true ? { noCredit: true } : {}),
+            ...gradeField(c.grade),
           })),
         })),
         currentSemester: parseCurrentSemester(guestPlan.currentSemester),

@@ -9,6 +9,7 @@ import {
   parseCurrentSemester,
   withCourseState,
 } from '@/lib/currentSemester';
+import { applyGradeChange, gradeOnStatusChange, type Grade } from '@/lib/grades';
 
 // Types
 export interface GuestPlannedCourse {
@@ -21,6 +22,8 @@ export interface GuestPlannedCourse {
   status: 'planned' | 'enrolled' | 'completed' | 'failed';
   /** 미이수 표시 (true 일 때만 둔다) */
   noCredit?: boolean;
+  /** 저장된 성적 (값이 있을 때만 둔다). 예전 저장분은 그대로 읽히므로 읽는 쪽이 parseGrade · effectiveGrade 로 본다 */
+  grade?: Grade;
 }
 
 export interface GuestSemester {
@@ -49,8 +52,18 @@ interface GuestPlanState {
   addCourse: (planId: string, year: number, term: Term, course: GuestPlannedCourse) => void;
   removeCourse: (planId: string, year: number, term: Term, courseId: string) => void;
   moveCourse: (planId: string, srcYear: number, srcTerm: Term, destYear: number, destTerm: Term, courseId: string) => void;
-  /** 수강 중인 학기가 정해진 계획에서는 지난 학기 과목의 이수 ↔ 미이수만 받고 그 밖의 요청은 무시한다 */
-  updateCourseStatus: (planId: string, year: number, term: Term, courseId: string, status: GuestPlannedCourse['status']) => void;
+  /**
+   * 수강 중인 학기가 정해진 계획에서는 지난 학기 과목의 이수 ↔ 미이수만 받고 그 밖의 요청은 무시한다.
+   * grade: 없음 = 그대로, null = 지움, 값 = 새 상태와 맞을 때만 저장. 성적이 거절이면 상태도 바꾸지 않는다.
+   */
+  updateCourseStatus: (
+    planId: string,
+    year: number,
+    term: Term,
+    courseId: string,
+    status: GuestPlannedCourse['status'],
+    grade?: Grade | null
+  ) => void;
   /**
    * 수강 중인 학기를 바꾸고 모든 과목의 상태를 다시 계산한다. 돌려주는 값 = 상태가 바뀐 과목 수.
    * 잘못된 값이거나 planId 가 지금 비회원 계획의 id 가 아니면 0 이고 아무것도 바꾸지 않는다.
@@ -267,24 +280,35 @@ export const useGuestPlanStore = create<GuestPlanState>()(
         }
       },
 
-      updateCourseStatus: (_planId: string, year: number, term: Term, courseId: string, status: GuestPlannedCourse['status']) => {
+      updateCourseStatus: (
+        _planId: string,
+        year: number,
+        term: Term,
+        courseId: string,
+        status: GuestPlannedCourse['status'],
+        grade?: Grade | null
+      ) => {
         const { plan } = get();
         if (!plan) return;
+
+        const semester = plan.semesters.find((s) => s.year === year && s.term === term);
+        const course = semester?.courses.find((c) => c.id === courseId);
+        if (!semester || !course) return;
+
+        const change = courseStateOnStatusChange({ year, term }, plan.currentSemester, course, status);
+        if (!change.ok) return;
+        const gradeChange = gradeOnStatusChange(change.state.status, grade);
+        if (gradeChange.kind === 'reject') return;
+        // 거절됐거나 결과가 지금과 같으면 쓰지 않는다 (계획 참조 · 구독 알림 · 저장 쓰기 없음)
+        const updated = applyGradeChange(withCourseState(course, change.state), gradeChange);
+        if (updated === course) return;
 
         set({
           plan: {
             ...plan,
-            semesters: plan.semesters.map((semester) => {
-              if (semester.year !== year || semester.term !== term) return semester;
-              return {
-                ...semester,
-                courses: semester.courses.map((course) => {
-                  if (course.id !== courseId) return course;
-                  const change = courseStateOnStatusChange({ year, term }, plan.currentSemester, course, status);
-                  return change.ok ? withCourseState(course, change.state) : course;
-                }),
-              };
-            }),
+            semesters: plan.semesters.map((s) =>
+              s === semester ? { ...s, courses: s.courses.map((c) => (c === course ? updated : c)) } : s
+            ),
           },
         });
       },

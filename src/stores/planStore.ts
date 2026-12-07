@@ -15,6 +15,7 @@ import {
   semesterPosition,
   withCourseState,
 } from '@/lib/currentSemester';
+import { applyGradeChange, gradeOnStatusChange, withGrade, type Grade } from '@/lib/grades';
 
 interface PlannedCourse {
   id: string;
@@ -26,6 +27,8 @@ interface PlannedCourse {
   status: 'planned' | 'enrolled' | 'completed' | 'failed';
   /** 미이수 표시 (true 일 때만 둔다) */
   noCredit?: boolean;
+  /** 저장된 성적 (값이 있을 때만 둔다). 화면과 평점은 effectiveGrade 로 읽는다 */
+  grade?: Grade;
 }
 
 interface Semester {
@@ -82,22 +85,25 @@ interface PlanState {
   /**
    * 과목별 상태 변경. 수강 중인 학기가 정해진 계획에서는 지난 학기 과목의 이수 ↔ 미이수만 받고
    * 그 밖의 요청은 무시한다(서버도 거절한다). noCredit 은 'failed' 일 때만 true 로 맞춘다.
+   * grade: 없음 = 그대로, null = 지움, 값 = 새 상태와 맞을 때만 저장. 성적이 거절이면 상태도 바꾸지 않는다(서버도 거절한다).
    */
   updateCourseStatus: (
     year: number,
     term: Term,
     courseId: string,
-    status: 'planned' | 'enrolled' | 'completed' | 'failed'
+    status: 'planned' | 'enrolled' | 'completed' | 'failed',
+    grade?: Grade | null
   ) => void;
   /**
    * 상태 변경 저장 실패 — 과목의 status · noCredit 을 요청 전 값으로 돌린다.
    * 정해진 계획에서는 그 과목이 아직 요청한 학기(year, term)에 있을 때만 돌린다(그 사이 옮겼으면 옮긴 자리의 규칙을 따른다).
+   * previous.grade 가 있으면(undefined 가 아니면) 성적은 과목이 어느 학기에 있든 그 값으로 돌린다(null = 성적 없음).
    */
   restoreCourseStatus: (
     year: number,
     term: Term,
     courseId: string,
-    previous: { status: PlannedCourse['status']; noCredit?: boolean }
+    previous: { status: PlannedCourse['status']; noCredit?: boolean; grade?: Grade | null }
   ) => void;
 
   /** 수강 중인 학기를 바꾸고 모든 과목의 상태를 규칙대로 다시 계산한다. 돌려주는 값 = 상태가 바뀐 과목 수 */
@@ -259,7 +265,7 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     set({ activePlan: updatedPlan });
   },
 
-  updateCourseStatus: (year, term, courseId, status) => {
+  updateCourseStatus: (year, term, courseId, status, grade) => {
     const { activePlan } = get();
     if (!activePlan) return;
 
@@ -274,8 +280,11 @@ export const usePlanStore = create<PlanState>((set, get) => ({
 
     const change = courseStateOnStatusChange({ year, term }, activePlan.currentSemester, course, status);
     if (!change.ok) return;
+    const gradeChange = gradeOnStatusChange(change.state.status, grade);
+    if (gradeChange.kind === 'reject') return;
 
-    const updated = withCourseState(course, change.state);
+    // 상태가 같고 성적만 바뀌는 변경도 반영한다 — 성적까지 입힌 뒤에 변화가 없는지 본다
+    const updated = applyGradeChange(withCourseState(course, change.state), gradeChange);
     if (updated === course) return;
     semester.courses = semester.courses.map((c) => (c === course ? updated : c));
     set({ activePlan: updatedPlan });
@@ -286,21 +295,25 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     if (!activePlan) return;
 
     const decided = parseCurrentSemester(activePlan.currentSemester);
-    // 아직 고르지 않은 계획: 과목이 어디에 있든 요청 전 상태로 (예전과 같다)
-    // 정해진 계획: 과목이 요청한 학기에 그대로 있을 때만, 지금 위치의 규칙으로 요청 전 미이수 표시를 되살린다
-    const semester = activePlan.semesters.find((s) =>
-      decided ? isSlot(s, year, term) && s.courses.some((c) => c.id === courseId) : s.courses.some((c) => c.id === courseId)
-    );
+    // 과목은 계획에 한 번만 있다 — 지금 들어 있는 학기
+    const semester = activePlan.semesters.find((s) => s.courses.some((c) => c.id === courseId));
     const course = semester?.courses.find((c) => c.id === courseId);
     if (!semester || !course) return;
 
-    const position = semesterPosition(semester, decided);
-    // 아직 고르지 않은 계획은 미이수 표시를 두지 않는다 — 요청 전 상태만 돌린다 (그 사이 처음 고르기가 실패해
-    // 고르지 않은 계획으로 돌아왔어도 정해진 동안 적은 표시를 되살리지 않는다)
-    const state = position
-      ? recomputeCourseState({ status: previous.status, noCredit: previous.noCredit === true }, position)
-      : { status: previous.status, noCredit: false };
-    const updated = withCourseState(course, state);
+    let updated = course;
+    // 아직 고르지 않은 계획: 과목이 어디에 있든 요청 전 상태로 (예전과 같다)
+    // 정해진 계획: 과목이 요청한 학기에 그대로 있을 때만, 지금 위치의 규칙으로 요청 전 미이수 표시를 되살린다
+    if (!decided || isSlot(semester, year, term)) {
+      const position = semesterPosition(semester, decided);
+      // 아직 고르지 않은 계획은 미이수 표시를 두지 않는다 — 요청 전 상태만 돌린다 (그 사이 처음 고르기가 실패해
+      // 고르지 않은 계획으로 돌아왔어도 정해진 동안 적은 표시를 되살리지 않는다)
+      const state = position
+        ? recomputeCourseState({ status: previous.status, noCredit: previous.noCredit === true }, position)
+        : { status: previous.status, noCredit: false };
+      updated = withCourseState(updated, state);
+    }
+    // 성적은 과목이 어느 학기에 있든 요청 전 값으로 — 옮기기는 성적을 건드리지 않고, 저장이 실패했으면 서버의 성적은 요청 전 값이다
+    if (previous.grade !== undefined) updated = withGrade(updated, previous.grade);
     if (updated === course) return;
 
     set({

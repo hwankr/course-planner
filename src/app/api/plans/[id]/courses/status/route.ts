@@ -12,6 +12,7 @@ import { planService } from '@/services';
 import { PlanInputError } from '@/services/plan.service';
 import { z } from 'zod';
 import { isValidObjectId, invalidIdResponse } from '@/lib/validation';
+import { GRADES, GRADE_INVALID } from '@/lib/grades';
 import * as Sentry from '@sentry/nextjs';
 
 interface RouteParams {
@@ -23,7 +24,8 @@ const updateStatusSchema = z.object({
   term: z.enum(['spring', 'fall']),
   courseId: z.string().min(1),
   status: z.enum(['planned', 'enrolled', 'completed', 'failed']),
-  grade: z.string().optional(),
+  // 성적: 없음 = 그대로, null = 지움. 상태와 맞는지는 서비스가 본다
+  grade: z.enum(GRADES, GRADE_INVALID).nullable().optional(),
 });
 
 export async function PATCH(request: Request, { params }: RouteParams) {
