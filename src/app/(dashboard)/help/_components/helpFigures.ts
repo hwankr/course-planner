@@ -47,19 +47,19 @@ export const helpFigures = {
   'plan-status': {
     src: '/help/plan-status.png',
     width: 1488,
-    height: 974,
+    height: 1204,
     marks: [
-      { n: 1, x: 67.16, y: 3.29, w: 30.69, h: 6.98, badge: 'l' },
-      { n: 2, x: 38.97, y: 70.43, w: 8.88, h: 3.7, badge: 'tl' },
+      { n: 1, x: 67.16, y: 2.66, w: 30.69, h: 5.65, badge: 'l' },
+      { n: 2, x: 38.97, y: 39.7, w: 8.88, h: 2.99, badge: 'tl' },
     ],
   },
   'plan-status-mobile': {
     src: '/help/plan-status-mobile.png',
     width: 764,
-    height: 1146,
+    height: 1316,
     marks: [
-      { n: 1, x: 3.14, y: 2.09, w: 93.72, h: 10.47, badge: 'b' },
-      { n: 2, x: 61.2, y: 72.25, w: 22.84, h: 7.68, badge: 'tl' },
+      { n: 1, x: 3.14, y: 1.82, w: 93.72, h: 9.12, badge: 'b' },
+      { n: 2, x: 61.2, y: 42.25, w: 22.84, h: 6.69, badge: 'tl' },
     ],
   },
   'requirements-summary': {
@@ -67,15 +67,15 @@ export const helpFigures = {
     width: 2032,
     height: 452,
     marks: [
-      { n: 1, x: 92.6, y: 80.53, w: 5.83, h: 15.93, badge: 'tl' },
+      { n: 1, x: 92.6, y: 80.53, w: 5.83, h: 15.93, badge: 'l' },
     ],
   },
   'requirements-summary-mobile': {
     src: '/help/requirements-summary-mobile.png',
     width: 780,
-    height: 432,
+    height: 514,
     marks: [
-      { n: 1, x: 90.26, y: 77.31, w: 4.62, h: 8.33, badge: 't' },
+      { n: 1, x: 90.26, y: 72.96, w: 4.62, h: 7, badge: 'l' },
     ],
   },
   'statistics-popular': {

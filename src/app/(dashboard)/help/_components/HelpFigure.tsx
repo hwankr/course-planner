@@ -32,9 +32,20 @@ function useWide() {
   );
 }
 
-/** 그림 상자 폭: 틀 폭 · 원래 화면 크기 · 화면 높이 중 가장 좁은 것 */
-function boxWidth(data: HelpFigureData, density: number) {
-  return `min(100%, ${data.width / density}px, calc((${MAX_HEIGHT}) * ${data.width / data.height}))`;
+/**
+ * 앱 화면을 찍은 그림(모바일 짝이 있는 그림)의 상자 폭 바닥 (CSS px): 768 이상에서 쓰는 그림 · 768 미만에서 쓰는 그림.
+ * 캡처 스크립트(scripts/capture-help-screenshots.mjs MIN_BOX)는 상자가 이 폭 이상일 때만 번호 칸 · 테두리가 글자를 덮지 않는
+ * 자리를 고른다 — 같은 값이다, 함께 고친다 (tests/help-page.test.ts 가 두 값이 같은지 확인한다).
+ */
+export const HELP_FIGURE_MIN_BOX = { desktop: 396, mobile: 280 } as const;
+
+/**
+ * 그림 상자 폭: 틀 폭 · 원래 화면 크기 · 화면 높이 중 가장 좁은 것.
+ * minBox 가 있으면(앱 캡처) 화면 높이로는 그보다 좁히지 않는다 — 낮은 화면에서는 그림이 화면보다 높아져 스크롤한다.
+ */
+function boxWidth(data: HelpFigureData, density: number, minBox?: number) {
+  const byHeight = `calc((${MAX_HEIGHT}) * ${data.width / data.height})`;
+  return `min(100%, ${data.width / density}px, ${minBox ? `max(${byHeight}, ${minBox}px)` : byHeight})`;
 }
 
 // 강조 크기는 그림을 보여 주는 크기를 따라간다. --u = 찍은 화면 1px 이 지금 몇 px 인가 (그림 상자는 크기 컨테이너).
@@ -439,8 +450,9 @@ export function HelpFigure({
       className={cn('relative m-0 mt-5 rounded-[14px] border border-line bg-fill p-2.5 md:p-3', className)}
       style={
         {
-          '--fig-w': boxWidth(mobile ?? figure, density),
-          '--fig-w-md': boxWidth(figure, density),
+          // 포털 사진(모바일 짝 없음)은 캡처 스크립트의 보장 대상이 아니라 바닥 없이 화면 높이를 따른다
+          '--fig-w': boxWidth(mobile ?? figure, density, mobile ? HELP_FIGURE_MIN_BOX.mobile : undefined),
+          '--fig-w-md': boxWidth(figure, density, mobile ? HELP_FIGURE_MIN_BOX.desktop : undefined),
         } as React.CSSProperties
       }
     >

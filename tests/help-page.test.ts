@@ -6,6 +6,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
 import HelpPage from '../src/app/(dashboard)/help/page';
+import { HELP_FIGURE_MIN_BOX } from '../src/app/(dashboard)/help/_components/HelpFigure';
 import { helpFigures } from '../src/app/(dashboard)/help/_components/helpFigures';
 import { helpSections } from '../src/app/(dashboard)/help/_components/helpSections';
 
@@ -35,7 +36,7 @@ const expectedMarks: Record<FigureName, number[]> = {
 const pairedStepNames: Partial<Record<FigureName, string[]>> = {
   'onboarding-step1': ['학과', '입학연도', '수강 중인 학기', '복수전공 / 부전공', '다음'],
   'plan-add': ['과목 리스트', '과목 추가'],
-  'plan-status': ['수강 중인 학기', '수강 중인 학기를 골라 주세요', '이대로 시작', '미이수'],
+  'plan-status': ['수강 중인 학기', '수강 중인 학기를 골라 주세요', '이대로 시작', '성적', '미이수'],
   'requirements-summary': ['요건 수정'],
 };
 
@@ -60,6 +61,27 @@ test('그림 목록 파일의 크기가 실제 PNG 와 같고, 400KB 이하이�
       assert.ok(BADGES.includes(mark.badge), `${name} 강조 ${mark.n} 번호 칸 자리 '${mark.badge}'`);
     }
   }
+});
+
+test('그림 상자의 폭 바닥(HelpFigure)이 캡처 스크립트가 번호 칸 자리를 보장하는 가장 좁은 폭(MIN_BOX)과 같다', async () => {
+  // 스크립트는 상자가 MIN_BOX 이상일 때만 번호 칸 · 테두리가 글자를 덮지 않는 자리를 고른다 — 도움말이 그보다 좁히면 글자를 가린다
+  const file = 'scripts/capture-help-screenshots.mjs';
+  const source = ts.createSourceFile(file, await readFile(path.join(root, file), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  let minBox: Record<string, number> | null = null;
+  const visit = (node: ts.Node) => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === 'MIN_BOX') {
+      assert.ok(node.initializer && ts.isObjectLiteralExpression(node.initializer), 'MIN_BOX 는 객체 리터럴이어야 한다');
+      minBox = {};
+      for (const property of node.initializer.properties) {
+        assert.ok(ts.isPropertyAssignment(property) && ts.isIdentifier(property.name) && ts.isNumericLiteral(property.initializer), 'MIN_BOX 항목은 이름: 숫자');
+        minBox[property.name.text] = Number(property.initializer.text);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  assert.ok(minBox, `${file} 에 MIN_BOX 가 없다`);
+  assert.deepEqual(minBox, { ...HELP_FIGURE_MIN_BOX });
 });
 
 test('그림마다 강조 번호가 정해 둔 번호와 같다 (데스크톱 · 모바일 모두)', () => {
@@ -202,6 +224,7 @@ const nameSources: Record<string, string[]> = {
   '수강 중인 학기를 골라 주세요': [BANNER],
   '이대로 시작': [BANNER],
   미이수: ['src/components/ui/StatusChip.tsx'],
+  성적: ['src/components/features/CourseStatusMenu.tsx'],
   '계획 반영 시': [SUMMARY],
   '익명 수강계획 열람': ['src/app/(dashboard)/statistics/page.tsx'],
   '전공 설정': ['src/app/(dashboard)/profile/page.tsx'],

@@ -109,19 +109,30 @@ const requirement = {
   earnedTotalCredits: 0, earnedGeneralCredits: 0, earnedPrimaryMajorCredits: 0, earnedPrimaryMajorRequiredCredits: 0,
 };
 
-// 비회원 계획: 수강 중인 학기 2학년 1학기 — 앞 학기 이수(1학년 2학기 통계학(1)은 미이수) · 2학년 1학기 수강중 · 2학년 2학기 예정
+// 비회원 계획: 수강 중인 학기 2학년 1학기 — 앞 학기 이수(1학년 2학기 통계학(1)은 성적 없는 미이수) · 2학년 1학기 수강중 · 2학년 2학기 예정
+// 1학년 과목 셋에 성적을 준다 — 성적 칩 · 학기 평점 · 평점 타일이 그림에 보인다
+const grades = { U00911: 'A+', U00786: 'B+', U00801: 'A0' };
 const planned = (code, status) => {
   const c = byCode(code);
-  return { id: c._id, code: c.code, name: c.name, credits: c.credits, category: c.category, departmentId: department._id, status };
+  return {
+    id: c._id, code: c.code, name: c.name, credits: c.credits, category: c.category, departmentId: department._id, status,
+    ...(grades[code] ? { grade: grades[code] } : {}),
+  };
 };
 const guestPlan = {
   id: 'guest-plan-help',
   currentSemester: { kind: 'semester', year: 2, term: 'spring' },
   semesters: [
-    { year: 1, term: 'spring', courses: ['U00911', 'U00786', 'U00258', 'U00514'].map((code) => planned(code, 'completed')) },
+    { year: 1, term: 'spring', courses: ['U00911', 'U00786', 'U00258'].map((code) => planned(code, 'completed')) },
+    // 통계학(1)을 둘째에 둔다 — 모바일에서 그 상태 메뉴가 아래로 열려 바로 위 C프로그래밍의 성적 칩을 가리지 않는다.
+    // 행렬및행렬식(1학년 1학기 과목)을 이 학기 끝에 옮겨 담는다 — 목록이 한 줄 길어져 아래로 열린 메뉴 밑에 꼬리말이 들어오지 않는다
     {
       year: 1, term: 'fall',
-      courses: [...['U00801', 'U00145', 'U00787'].map((code) => planned(code, 'completed')), { ...planned('U00469', 'failed'), noCredit: true }],
+      courses: [
+        planned('U00801', 'completed'),
+        { ...planned('U00469', 'failed'), noCredit: true },
+        ...['U00145', 'U00787', 'U00514'].map((code) => planned(code, 'completed')),
+      ],
     },
     { year: 2, term: 'spring', courses: ['CEM001', 'CEM002', 'CEM050', 'CEM017', 'CEM010'].map((code) => planned(code, 'enrolled')) },
     { year: 2, term: 'fall', courses: ['CEM005', 'CEM031', 'CEM012'].map((code) => planned(code, 'planned')) },
@@ -347,6 +358,8 @@ const FIGURE_PAD = 10; // 그림 틀 · 확대 화면의 그림 둘레 여백 (�
 /**
  * 도움말 본문에서 그림 상자가 가장 좁을 때의 폭 (CSS px): 데스크톱 그림은 768 폭 화면의 본문, 모바일 그림은 360 폭 휴대폰.
  * 원본 크기(DPR 1)는 s = 2 다. 이 사이 모든 크기에서 번호 칸 · 테두리가 글자에 닿지 않아야 한다.
+ * 도움말(HelpFigure.tsx HELP_FIGURE_MIN_BOX)은 화면이 낮아도 그림 상자를 이 폭보다 좁히지 않는다 — 같은 값이다, 함께 고친다
+ * (tests/help-page.test.ts 가 두 값이 같은지 확인한다).
  */
 const MIN_BOX = { desktop: 396, mobile: 280 };
 const PLACEMENTS = ['tl', 'tr', 'l', 'r', 't', 'b', 'bl', 'br'];
@@ -552,8 +565,10 @@ try {
     const chip = roadmap.getByRole('button', { name: '통계학(1) 상태, 미이수', exact: true });
     const menu = page.getByRole('menu', { name: '통계학(1) 상태', exact: true });
     const firstRow = [roadmap.locator('div.row-span-2').nth(0), roadmap.locator('div.row-span-2').nth(1)];
+    // 아래로 열린 메뉴가 1 · 2학년 줄보다 길다 — 3학년 줄 끝까지 담아 그림 아래 끝이 글자를 자르지 않게 한다
+    const thirdYear = roadmap.locator('div.row-span-2').nth(2);
     figures['plan-status'] = await shoot(page, 'plan-status', {
-      region: [roadmap.getByRole('group', { name: '학년 필터' }), control, ...firstRow],
+      region: [roadmap.getByRole('group', { name: '학년 필터' }), control, ...firstRow, thirdYear],
       open: () => chip.click(),
       popup: [menu],
       marks: [

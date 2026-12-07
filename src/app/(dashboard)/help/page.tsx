@@ -253,8 +253,8 @@ export default function HelpPage() {
             <HelpFigure
               figure={helpFigures['plan-status']}
               mobile={helpFigures['plan-status-mobile']}
-              alt="수강 중인 학기 드롭다운과 지난 학기 과목의 상태 메뉴(이수 · 미이수)"
-              caption="수강 중인 학기와 미이수"
+              alt="수강 중인 학기 드롭다운과 지난 학기 과목의 상태 메뉴(이수 · 미이수 · 성적)"
+              caption="수강 중인 학기와 과목 상태 메뉴"
             />
             <HelpSteps
               steps={[
@@ -264,7 +264,8 @@ export default function HelpPage() {
                   뒤 학기는 예정이 돼요.
                 </>,
                 <>
-                  학점을 받지 못한 과목은 지난 학기에서 상태를 눌러 <HelpUi>미이수</HelpUi>로 바꿔요.
+                  지난 학기 과목은 상태를 눌러 <HelpUi>성적</HelpUi>을 골라요. 성적을 넣으면 학기와 요약에 평점이 보여요.
+                  학점을 받지 못했으면 <HelpUi>미이수</HelpUi>로 바꿔요.
                 </>,
               ]}
             />
@@ -278,7 +279,7 @@ export default function HelpPage() {
             <HelpFigure
               figure={helpFigures['requirements-summary']}
               mobile={helpFigures['requirements-summary-mobile']}
-              alt="졸업 요건 요약: 졸업까지 남은 학점, 전공 · 교양 · 자유선택 진행 막대와 요건 수정 버튼"
+              alt="졸업 요건 요약: 졸업까지 남은 학점, 전공 · 교양 · 자유선택 진행 막대, 평점과 요건 수정 버튼"
               caption="졸업 요건 요약"
             />
             <HelpSteps

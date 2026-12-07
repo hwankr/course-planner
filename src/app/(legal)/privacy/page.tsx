@@ -74,6 +74,7 @@ export default function PrivacyPolicyPage() {
           <h4 className="font-semibold text-ink mb-2">서비스 이용 데이터</h4>
           <ul className="list-disc pl-6 space-y-1">
             <li>수강 계획 데이터 (학기별 과목 배치 정보)</li>
+            <li>과목 성적 (입력한 경우)</li>
           </ul>
         </div>
 
