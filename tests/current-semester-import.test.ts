@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import test from 'node:test';
+import { compileFunction } from 'node:vm';
+import ts from 'typescript';
 import { runGuestPlanImport, type GuestImportProgress } from '../src/components/providers/GuestPlanImportPrompt';
 import type { GuestPlan } from '../src/stores/guestPlanStore';
 import type { GuestCustomCourse } from '../src/stores/guestCourseStore';
@@ -456,4 +460,204 @@ test('[8] decided plan, two graded courses, only the second fails: the retry kee
     { year: 1, term: 'spring', courseId: 'c2', status: 'failed', grade: 'F' },
   ]);
   assert.deepEqual(placed(server.plan), ['1-spring:custom-member=completed,c2=failed,c3=planned', '2-spring:c4=planned', '4-fall:c5=planned']);
+});
+
+// ── 가져오기 버튼: 같은 창에서 503 뒤 다시 눌러 200 (V-T1-2 import-neighbors.mjs 의 방식) ──────────────────
+// 가져오기 대화상자의 실제 '가져오기' 버튼 onClick 을 부른다. 화면 그리기 대신 React 훅(useState · useEffect · useRef)과
+// 세션 · 쿼리 · 알림만 메모리 대역으로 두고, 비회원 스토어(persist)와 clearAllGuestData 는 실제 구현을 메모리 저장소에 붙여 쓴다.
+// 이 파일 위쪽의 import 로 이미 만든 스토어는 저장소 없이 만들어졌으므로, 스토어와 대화상자 모듈은 TypeScript 로 새로 옮겨 따로 만든다.
+const moduleRequire = createRequire(__filename);
+const PROMPT_FILE = 'src/components/providers/GuestPlanImportPrompt.tsx';
+type Exports = Record<string, unknown>;
+
+/** file 을 CommonJS 로 옮겨 새 인스턴스로 실행한다. 비회원 스토어끼리의 import 는 같은 새 인스턴스로, 나머지는 overrides → 실제 모듈 */
+function freshModule(file: string, overrides: Record<string, unknown>, cache: Map<string, Exports>): Exports {
+  const cached = cache.get(file);
+  if (cached) return cached;
+  const { outputText } = ts.transpileModule(readFileSync(file, 'utf8'), {
+    fileName: file,
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
+  });
+  const mod = { exports: {} as Exports };
+  cache.set(file, mod.exports);
+  const load = (spec: string) => {
+    if (spec in overrides) return overrides[spec];
+    const store = /^(?:\.\/|@\/stores\/)(guest\w*Store)$/.exec(spec);
+    if (store) return freshModule(`src/stores/${store[1]}.ts`, overrides, cache);
+    return moduleRequire(spec);
+  };
+  compileFunction(outputText, ['module', 'exports', 'require'], { filename: file })(mod, mod.exports, load);
+  return mod.exports;
+}
+
+function memoryStorage() {
+  const memory = new Map<string, string>();
+  return {
+    getItem: (key: string) => memory.get(key) ?? null,
+    setItem: (key: string, value: string) => void memory.set(key, String(value)),
+    removeItem: (key: string) => void memory.delete(key),
+    clear: () => memory.clear(),
+    key: (index: number) => Array.from(memory.keys())[index] ?? null,
+    get length() {
+      return memory.size;
+    },
+  };
+}
+
+/** 렌더러 없이 컴포넌트 함수를 부르는 훅 대역 — 그린 뒤 effect 를 차례로 실행한다 */
+function fakeHooks() {
+  const slots: unknown[] = [];
+  let cursor = 0;
+  let effects: Array<() => void> = [];
+  const react = {
+    useState(initial: unknown) {
+      const index = cursor++;
+      if (!(index in slots)) slots[index] = initial;
+      return [slots[index], (next: unknown) => {
+        slots[index] = typeof next === 'function' ? (next as (prev: unknown) => unknown)(slots[index]) : next;
+      }];
+    },
+    useEffect(effect: () => void) {
+      effects.push(effect);
+    },
+    useRef(initial: unknown) {
+      const index = cursor++;
+      if (!(index in slots)) slots[index] = { current: initial };
+      return slots[index];
+    },
+  };
+  const render = (component: () => unknown) => {
+    cursor = 0;
+    effects = [];
+    const tree = component();
+    for (const effect of effects) effect();
+    return tree;
+  };
+  return { react, render };
+}
+
+type Node = { props?: { children?: unknown; onClick?: unknown } } | null | undefined;
+/** 그린 트리에서 글자가 '가져오기'인 버튼의 onClick */
+function importButton(node: unknown): (() => Promise<void>) | undefined {
+  if (!node || typeof node !== 'object') return undefined;
+  const props = (node as Node)?.props;
+  if (props?.children === '가져오기' && typeof props.onClick === 'function') return props.onClick as () => Promise<void>;
+  const children = props?.children;
+  for (const child of Array.isArray(children) ? children : [children]) {
+    const found = importButton(child);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+test('import button (same window): a 503 on the graded status save keeps guest-plans (A+) and the progress key; pressing again with 200 saves A+ and clears both', async (t) => {
+  const saved = {
+    localStorage: Object.getOwnPropertyDescriptor(globalThis, 'localStorage'),
+    sessionStorage: Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage'),
+    window: Object.getOwnPropertyDescriptor(globalThis, 'window'),
+    fetch: Object.getOwnPropertyDescriptor(globalThis, 'fetch'),
+  };
+  t.after(() => {
+    for (const [key, descriptor] of Object.entries(saved)) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  });
+  const local = memoryStorage();
+  const session = memoryStorage();
+  // clearAllGuestData 는 window 가 있을 때만 저장소 열쇠를 지운다 — 브라우저처럼 둔다
+  for (const [key, value] of Object.entries({ localStorage: local, sessionStorage: session, window: { localStorage: local, sessionStorage: session } })) {
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+  }
+
+  // 회원 계획 대역 (메모리): 성적을 실은 상태 저장은 broken 인 동안 503
+  type Entry = { course: { _id: string }; status: Status; grade?: string };
+  const member: { _id: string; currentSemester: CurrentSemester; semesters: Array<{ year: number; term: Term; courses: Entry[] }> } = {
+    _id: 'p-member', currentSemester: NOW, semesters: [],
+  };
+  let broken = true;
+  const statusReplies: Array<[string, Status, string | null, number]> = [];
+  const copy = () => JSON.parse(JSON.stringify(member));
+  Object.defineProperty(globalThis, 'fetch', {
+    configurable: true,
+    writable: true,
+    value: async (url: string, options: { method?: string; body?: string } = {}) => {
+      const method = options.method ?? 'GET';
+      const body = options.body ? JSON.parse(options.body) : undefined;
+      if (method === 'GET' && url === '/api/plans') return Response.json({ success: true, data: copy() });
+      if (url.endsWith('/semesters')) member.semesters.push({ year: body.year, term: body.term, courses: [] });
+      else if (url.endsWith('/courses/status')) {
+        if (broken && body.grade) {
+          statusReplies.push([body.courseId, body.status, body.grade ?? null, 503]);
+          return Response.json({ success: false, error: '일시적으로 저장하지 못했어요.' }, { status: 503 });
+        }
+        const entry = member.semesters.find((s) => s.year === body.year && s.term === body.term)?.courses.find((c) => c.course._id === body.courseId);
+        assert.ok(entry, 'the course is in the requested semester');
+        entry.status = body.status;
+        if (body.grade) entry.grade = body.grade;
+        statusReplies.push([body.courseId, body.status, body.grade ?? null, 200]);
+      } else if (url.endsWith('/courses')) {
+        member.semesters.find((s) => s.year === body.year && s.term === body.term)!.courses.push({ course: { _id: body.courseId }, status: 'completed' });
+      } else assert.fail(`unexpected request ${method} ${url}`);
+      return Response.json({ success: true, data: copy() });
+    },
+  });
+
+  // 비회원 스토어를 메모리 저장소에 붙여 새로 만들고, 비회원 계획(지난 학기 과목 하나, A+)을 둔다
+  const cache = new Map<string, Exports>();
+  const guestPlanStore = freshModule('src/stores/guestPlanStore.ts', {}, cache).useGuestPlanStore as {
+    getState: () => { plan: GuestPlan | null };
+    setState: (state: object) => void;
+  };
+  const guest: GuestPlan = {
+    id: 'guest-plan',
+    currentSemester: NOW,
+    semesters: [{ year: 1, term: 'spring', courses: [{ ...guestCourse('c1', 'completed'), grade: 'A+' }] }],
+  };
+  guestPlanStore.setState({ plan: JSON.parse(JSON.stringify(guest)), _hasHydrated: true });
+
+  const hooks = fakeHooks();
+  const toasts: Array<{ type: string; message: string }> = [];
+  const { GuestPlanImportPrompt } = freshModule(PROMPT_FILE, {
+    react: hooks.react,
+    'next-auth/react': { useSession: () => ({ data: { user: { id: 'member-1', onboardingCompleted: true } }, status: 'authenticated' }) },
+    '@tanstack/react-query': {
+      useQuery: () => ({ data: copy() }),
+      useQueryClient: () => ({ setQueryData() {}, invalidateQueries: async () => undefined }),
+    },
+    // 컴포넌트가 그리는 동안 부르는 스토어 훅: 렌더러가 없으니 새 스토어의 지금 상태에서 고른다
+    '@/stores/guestPlanStore': { useGuestPlanStore: (select: (state: unknown) => unknown) => select(guestPlanStore.getState()) },
+    '@/stores/toastStore': { useToastStore: { getState: () => ({ addToast: (toast: { type: string; message: string }) => void toasts.push(toast) }) } },
+  }, cache) as { GuestPlanImportPrompt: () => unknown };
+
+  const progressKey = 'guest-import-progress:member-1:guest-plan';
+  const storedGrade = () => {
+    const raw = local.getItem('guest-plans');
+    return raw === null ? null : (JSON.parse(raw).state.plan?.semesters[0]?.courses[0]?.grade ?? 'plan cleared');
+  };
+  assert.equal(storedGrade(), 'A+', 'the guest plan is persisted before importing');
+  assert.equal(hooks.render(GuestPlanImportPrompt), null, 'closed until the effect reads sessionStorage');
+  const press = async () => {
+    const click = importButton(hooks.render(GuestPlanImportPrompt));
+    assert.equal(typeof click, 'function', 'the dialog shows the import button');
+    await click!();
+  };
+
+  // 1) 성적 저장 503: 멈추고 원본(A+) · 진행 기록을 남긴다
+  await press();
+  assert.deepEqual(statusReplies, [['c1', 'completed', 'A+', 503]]);
+  assert.equal(toasts.at(-1)?.type, 'warning');
+  assert.ok(toasts.at(-1)?.message.startsWith('1개 과목 처리 후 중단됐어요.'), toasts.at(-1)?.message);
+  assert.equal(storedGrade(), 'A+', 'guest-plans still holds the grade after the 503');
+  assert.deepEqual(JSON.parse(session.getItem(progressKey) ?? 'null'), { planId: 'p-member', customIds: {} }, 'the progress key stays');
+  assert.deepEqual(member.semesters.flatMap((s) => s.courses.map((c) => [c.course._id, c.grade ?? null])), [['c1', null]]);
+
+  // 2) 같은 창에서 다시 누름 (200): 과목을 다시 넣지 않고 성적을 저장한 뒤 원본과 진행 기록을 지운다
+  broken = false;
+  await press();
+  assert.deepEqual(statusReplies, [['c1', 'completed', 'A+', 503], ['c1', 'completed', 'A+', 200]]);
+  assert.deepEqual(member.semesters.flatMap((s) => s.courses.map((c) => [c.course._id, c.status, c.grade ?? null])), [['c1', 'completed', 'A+']]);
+  assert.deepEqual(toasts.at(-1), { type: 'success', message: '1개 과목을 가져왔어요.', duration: 10000 });
+  assert.equal(local.getItem('guest-plans'), null, 'guest-plans is cleared');
+  assert.equal(session.getItem(progressKey), null, 'the progress key is cleared');
 });
