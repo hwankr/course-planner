@@ -26,7 +26,7 @@ interface SemesterColumnProps {
       credits: number;
       category?: 'major_required' | 'major_compulsory' | 'major_elective' | 'general_required' | 'general_elective' | 'free_elective' | 'teaching';
       status: CourseStatus;
-      /** 저장된 성적 — 과목 칩 · 학기 평점은 effectiveGrade(상태와 맞는 성적)만 쓴다 */
+      /** 저장된 성적 — 과목 칩 · 학기 평점은 effectiveGrade(이수 · 미이수는 상태와 맞는 성적, 수강중은 넣은 성적)만 쓴다 */
       grade?: Grade;
     }>;
   };
@@ -36,7 +36,10 @@ interface SemesterColumnProps {
   isFocused?: boolean;
   onFocus?: () => void;
   compact?: boolean;     // Kept for call-site compatibility
-  /** 지난 학기 과목의 이수 ↔ 미이수 · 성적 변경 (position 이 'past' 일 때 과목의 상태 칩이 쓴다, 성적 null = 지움) */
+  /**
+   * 과목 상태 칩의 변경 (성적 null = 지움) — position 이 'past' 면 과목의 이수 ↔ 미이수 · 성적,
+   * 'now' 면 수강중 과목의 성적('enrolled', 성적)
+   */
   onStatusChange?: (courseId: string, newStatus: CourseStatus, grade?: Grade | null) => void;
   /**
    * 수강 중인 학기와 견준 이 학기의 자리 (semesterPosition). 정해진 계획에서만 주고, 머리에 이수 / 수강중 / 예정 표시가 붙는다.
@@ -493,7 +496,8 @@ export function SemesterColumn({
       exporting={isExporting}
       onRemove={() => onRemoveCourse(course.id)}
       onStatusChange={onStatusChange}
-      statusEditable={position === 'past'}
+      // 상태 칩: 지난 학기 과목, 수강 중인 학기의 수강중 과목(성적만)
+      statusEditable={position === 'past' || (position === 'now' && course.status === 'enrolled')}
     />
   ));
 

@@ -43,8 +43,11 @@ export interface GuestPlanImportInput {
   progress: GuestImportProgress;
   saveProgress: () => void;
   findCustomCourse: (id: string) => GuestCustomCourse | undefined;
-  /** 가져온(이미 있던 과목 포함) · 건너뛴 과목 수 — 중간에 멈춰도 그때까지의 수가 남는다 */
-  counts: { imported: number; skipped: number };
+  /**
+   * 가져온(이미 있던 과목 포함) · 건너뛴 과목 수 — 중간에 멈춰도 그때까지의 수가 남는다.
+   * gradesLeft: 옮기지 못한 성적 수(회원 계획에서 수강 중인 학기 뒤에 놓여 보내지 않은 성적) — 하나라도 있을 때만 생긴다
+   */
+  counts: { imported: number; skipped: number; gradesLeft?: number };
   /** 서버 요청 (테스트에서 대역으로 바꾼다) */
   request?: <T>(url: string, method?: string, body?: unknown) => Promise<T>;
 }
@@ -58,6 +61,8 @@ const courseIdOf = (entry: IPlan['semesters'][number]['courses'][number]) =>
  * 상태 저장(PATCH .../courses/status)의 실패는 그 과목의 상태만 빠지고 다음 과목으로 간다. 다만 성적을 실은 상태 저장이
  * 실패하면 그 오류로 멈춘다(비회원 원본과 진행 기록이 남아 다시 가져올 때 성적을 다시 보낸다).
  * 상태는 이번 실행에서 넣었거나 원래 학기에 그대로 있는 과목에만 보낸다 — 그 사이 다른 학기로 옮겨진 과목은 가져온 것으로만 센다.
+ * 회원 계획에서 수강 중인 학기 뒤에 놓인 과목은 예정이라 성적을 보낼 수 없다 — 멈추지 않고 counts.gradesLeft 로 센다
+ * (호출처는 이때 비회원 원본을 지우지 않는다).
  */
 export async function runGuestPlanImport({
   guestPlan, progress, saveProgress, findCustomCourse, counts, request: send = request,
@@ -98,14 +103,21 @@ export async function runGuestPlanImport({
       counts.imported++;
       // 이어서 가져올 때 그 사이 다른 학기로 옮겨진 과목: 상태를 보내지 않는다(원래 학기로 보내면 서버가 거절한다)
       if (holder && (holder.year !== semester.year || holder.term !== semester.term)) continue;
-      // 성적은 상태와 맞는 비회원 성적(effectiveGrade)만 옮긴다.
+      // 성적은 비회원 화면에 보이는 성적(effectiveGrade — 상태와 맞는 성적, 수강중이면 넣은 성적)만 옮긴다.
       // 정해진 계획: 지난 학기 과목에 성적이 있으면 성적이 뜻하는 상태와 함께 보낸다. 없으면 서버가 학기 위치로 정한 상태에
       // 지난 학기 미이수 표시만 더한다(비회원 계획이 고르지 않은 계획이면 status 만 본다).
-      // 고르지 않은 계획: 지금처럼 비회원 상태를 그대로 보내고, 성적이 있으면 덧붙인다(그 성적은 이 상태와 맞는다).
+      // 수강 중인 학기 과목에 성적이 있으면 수강중('enrolled') 그대로 성적만 보낸다(미이수 표시는 서버가 성적에 맞춘다).
+      // 고르지 않은 계획: 지금처럼 비회원 상태를 그대로 보내고, 성적이 있으면 덧붙인다(서버의 성적 규칙이 이 상태로 받는다).
       const grade = effectiveGrade(course);
-      const past = memberCurrent !== null && semesterPosition(semester, memberCurrent) === 'past';
+      const position = memberCurrent && semesterPosition(semester, memberCurrent);
+      const past = position === 'past';
+      if (position === 'future' && grade) counts.gradesLeft = (counts.gradesLeft ?? 0) + 1;
       const status = memberCurrent
-        ? past && grade ? statusForGrade(grade) : hasNoCreditMark(course, guestCurrent !== null) && past ? 'failed' : null
+        ? past && grade
+          ? statusForGrade(grade)
+          : position === 'now' && grade
+            ? 'enrolled'
+            : hasNoCreditMark(course, guestCurrent !== null) && past ? 'failed' : null
         : course.status !== 'planned' ? course.status : null;
       if (!status) continue;
       try {
@@ -130,7 +142,8 @@ export function GuestPlanImportPrompt() {
   const queryClient = useQueryClient();
   const [dismissed, setDismissed] = useState(true);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
+  // 창 안 안내: 실패(negative) 또는 옮기지 못한 성적이 있어 원본을 남긴 완료(neutral)
+  const [notice, setNotice] = useState<{ tone: 'negative' | 'neutral'; message: string } | null>(null);
   const [canResume, setCanResume] = useState(false);
   const busy = useRef(false);
   const userId = session?.user?.id;
@@ -164,8 +177,8 @@ export function GuestPlanImportPrompt() {
     if (busy.current || !guestPlan || !memberPlan) return;
     busy.current = true;
     setPending(true);
-    setError('');
-    const counts = { imported: 0, skipped: 0 };
+    setNotice(null);
+    const counts: GuestPlanImportInput['counts'] = { imported: 0, skipped: 0 };
     try {
       // Persist custom IDs before adding them, so retries reuse the same owned course.
       const progress: GuestImportProgress = JSON.parse(sessionStorage.getItem(progressKey) || 'null') || { planId: String(memberPlan._id), customIds: {} };
@@ -179,14 +192,23 @@ export function GuestPlanImportPrompt() {
         findCustomCourse: id => useGuestCourseStore.getState().customCourses.find(c => c._id === id),
         counts,
       });
-      const { imported, skipped } = counts;
+      const { imported, skipped, gradesLeft = 0 } = counts;
       queryClient.setQueryData(planKeys.detail('my'), current);
       await queryClient.invalidateQueries({ queryKey: ['graduation-requirement'] });
+      const skippedText = skipped ? ` 원본 정보가 없는 직접 만든 과목 ${skipped}개는 건너뛰었어요.` : '';
+      if (gradesLeft) {
+        // 옮기지 못한 성적이 있으면 비회원 원본과 진행 기록을 남기고 창을 열어 둔다 — 나중에(보관) · 삭제는 사용자가 고른다.
+        // 다시 가져오기를 누르면 과목은 이미 있어 넣지 않고 같은 안내가 나온다
+        const message = `${imported}개 과목을 가져왔어요. 수강 중인 학기 뒤에 있는 과목의 성적 ${gradesLeft}개는 옮기지 못해 비회원 원본을 남겨 뒀어요.${skippedText}`;
+        setNotice({ tone: 'neutral', message });
+        useToastStore.getState().addToast({ type: 'warning', message, duration: 10000 });
+        return;
+      }
       clearGuest();
-      useToastStore.getState().addToast({ type: skipped ? 'warning' : 'success', message: `${imported}개 과목을 가져왔어요.${skipped ? ` 원본 정보가 없는 직접 만든 과목 ${skipped}개는 건너뛰었어요.` : ''}`, duration: 10000 });
+      useToastStore.getState().addToast({ type: skipped ? 'warning' : 'success', message: `${imported}개 과목을 가져왔어요.${skippedText}`, duration: 10000 });
     } catch (cause) {
       const message = `${counts.imported}개 과목 처리 후 중단됐어요. ${cause instanceof Error ? cause.message : '다시 시도해주세요.'} 비회원 원본은 보관되며 다시 가져올 수 있어요.`;
-      setError(message);
+      setNotice({ tone: 'negative', message });
       useToastStore.getState().addToast({ type: 'warning', message, duration: 10000 });
       await queryClient.invalidateQueries({ queryKey: planKeys.all });
     } finally {
@@ -210,10 +232,10 @@ export function GuestPlanImportPrompt() {
         description="이 브라우저에 저장한 학기와 과목을 회원 계획으로 가져와요. 직접 만든 과목도 함께 가져오며, 원본 정보가 없는 과목은 건너뛴 개수를 알려드려요."
         descriptionId="guest-import-description"
       />
-      {error && (
+      {notice && (
         <PlannerDialogBody className="flex-none pb-0">
-          <Notice id="guest-import-error" role="alert" tone="negative" icon={<CircleAlert className="h-4 w-4" strokeWidth={2} />}>
-            {error}
+          <Notice id="guest-import-notice" role="alert" tone={notice.tone} icon={<CircleAlert className="h-4 w-4" strokeWidth={2} />}>
+            {notice.message}
           </Notice>
         </PlannerDialogBody>
       )}
@@ -225,7 +247,7 @@ export function GuestPlanImportPrompt() {
           // 가져오는 중에도 disabled 로 만들지 않는다 — 누른 버튼에 포커스가 남아 실패 안내 뒤 바로 다시 누를 수 있다
           aria-disabled={pending || undefined}
           aria-busy={pending || undefined}
-          aria-describedby={error ? 'guest-import-error' : undefined}
+          aria-describedby={notice ? 'guest-import-notice' : undefined}
           onClick={importPlan}
           className="aria-disabled:cursor-wait aria-disabled:bg-track aria-disabled:text-ink-2 aria-disabled:hover:brightness-100"
         >

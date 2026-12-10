@@ -8,6 +8,7 @@ import { usePlanStore } from '../src/stores/planStore';
 import { createCourseStatusMutationHandlers } from '../src/hooks/useCourseStatus';
 import { createSetCurrentSemesterRunner, planKeys, useSetCurrentSemester } from '../src/hooks/usePlans';
 import { graduationRequirementKeys } from '../src/hooks/useGraduationRequirements';
+import { applyCurrentSemester } from '../src/lib/currentSemester';
 import type { CurrentSemester, IPlan, Term } from '../src/types';
 
 // 회원 화면의 스토어(planStore)와 훅: 수강 중인 학기가 정해진 계획에서 넣기 · 옮기기 · 상태 변경이 규칙을 따르고,
@@ -597,8 +598,8 @@ test('decided plan: a grade is stored with its status, null removes the key, a m
   store().updateCourseStatus(1, 'spring', 'b', 'failed', 'B0');
   store().updateCourseStatus(1, 'spring', 'b', 'completed', 'A' as Grade);
   store().updateCourseStatus(1, 'spring', 'b', 'completed', 'Z' as Grade);
-  // 수강 중인 학기 과목: 상태 규칙은 같은 상태라 통과하지만 성적이 맞지 않는다
-  store().updateCourseStatus(2, 'spring', 'c', 'enrolled', 'A+');
+  // 앞 학기 과목: 같은 상태라 상태 규칙은 통과하지만 예정에는 성적을 넣지 않는다 (수강중 과목의 성적은 이제 받는다)
+  store().updateCourseStatus(3, 'spring', 'd', 'planned', 'A+');
   store().updateCourseStatus(3, 'spring', 'd', 'completed', 'A+');
   assert.equal(JSON.stringify(store().activePlan), before, 'rejected grades change neither status nor grade');
 });
@@ -709,4 +710,144 @@ test('planner sync effects copy only a listed grade into the store (member and g
   assert.equal(find('a')?.course.grade, 'A+');
   assert.equal('grade' in find('b')!.course, false);
   assert.equal('grade' in find('e')!.course, false);
+});
+
+// ── 수강 중인 학기 과목의 성적 (current-semester-grade T1) ──────────────────
+
+const NEXT: CurrentSemester = { kind: 'semester', year: 2, term: 'fall' };
+
+test('current-semester course: a grade keeps it enrolled; F · NP set the mark, another grade or clearing removes it; the status cannot change', () => {
+  store().setActivePlan(decidedPlan());
+  store().updateCourseStatus(2, 'spring', 'c', 'enrolled', 'A+');
+  assert.deepEqual(find('c')?.course, course('c', 'enrolled', { grade: 'A+' }));
+  store().updateCourseStatus(2, 'spring', 'c', 'enrolled', 'F');
+  assert.deepEqual(find('c')?.course, course('c', 'enrolled', { noCredit: true, grade: 'F' }));
+  // 성적 없는 요청: 표시와 성적을 그대로 둔다 (같은 상태 — 바뀌는 것이 없다)
+  const same = store().activePlan;
+  store().updateCourseStatus(2, 'spring', 'c', 'enrolled');
+  assert.strictEqual(store().activePlan, same);
+  store().updateCourseStatus(2, 'spring', 'c', 'enrolled', 'B0');
+  assert.deepEqual(find('c')?.course, course('c', 'enrolled', { grade: 'B0' }));
+  store().updateCourseStatus(2, 'spring', 'c', 'enrolled', 'NP');
+  assert.deepEqual(find('c')?.course, course('c', 'enrolled', { noCredit: true, grade: 'NP' }));
+  store().updateCourseStatus(2, 'spring', 'c', 'enrolled', null);
+  assert.deepEqual(find('c')?.course, course('c', 'enrolled'));
+  assert.equal('noCredit' in find('c')!.course, false);
+  assert.equal('grade' in find('c')!.course, false);
+  // 상태는 바꿀 수 없다 — 성적을 실어도
+  const before = JSON.stringify(store().activePlan);
+  store().updateCourseStatus(2, 'spring', 'c', 'completed', 'A+');
+  store().updateCourseStatus(2, 'spring', 'c', 'failed', 'F');
+  store().updateCourseStatus(2, 'spring', 'c', 'planned', null);
+  assert.equal(JSON.stringify(store().activePlan), before);
+});
+
+test('undecided plan: an enrolled course takes a grade, never a mark', () => {
+  store().setActivePlan(undecidedPlan());
+  store().updateCourseStatus(2, 'spring', 'c', 'enrolled', 'F');
+  assert.deepEqual(find('c')?.course, course('c', 'enrolled', { grade: 'F' }));
+});
+
+test('changing the current semester: graded enrolled courses become what the grade says, and come back enrolled with the same grade', () => {
+  store().setActivePlan(decidedPlan());
+  store().addCourseToSemester(2, 'spring', course('e', 'planned'));
+  store().addCourseToSemester(2, 'spring', course('n', 'planned'));
+  store().updateCourseStatus(2, 'spring', 'c', 'enrolled', 'A+');
+  store().updateCourseStatus(2, 'spring', 'e', 'enrolled', 'F');
+  assert.equal(store().setCurrentSemester(NEXT), 3);
+  assert.deepEqual([find('c')?.course, find('e')?.course, find('n')?.course], [
+    course('c', 'completed', { grade: 'A+' }),
+    course('e', 'failed', { noCredit: true, grade: 'F' }),
+    course('n', 'completed'),
+  ]);
+  store().setCurrentSemester(NOW);
+  assert.deepEqual([find('c')?.course, find('e')?.course, find('n')?.course], [
+    course('c', 'enrolled', { grade: 'A+' }),
+    course('e', 'enrolled', { noCredit: true, grade: 'F' }),
+    course('n', 'enrolled'),
+  ]);
+});
+
+test('R6: a failed current-semester save puts untouched courses back as they were, even where the grade would now decide otherwise', () => {
+  store().setActivePlan(decidedPlan());
+  // a: 지난 학기 미이수 + F 를 옆 지난 학기로 옮겼다 — 이수가 되고 F 는 가려진다
+  store().updateCourseStatus(1, 'spring', 'a', 'failed', 'F');
+  store().moveCourse(1, 'spring', 1, 'fall', 'a');
+  assert.deepEqual(find('a')?.course, course('a', 'completed', { grade: 'F' }));
+  const original = JSON.parse(JSON.stringify(store().activePlan)) as Plan;
+  const snapshot = store().snapshotCurrentSemester()!;
+  // 1학년 2학기를 수강 중인 학기로: a 는 수강중 + F (보인다)
+  store().setCurrentSemester({ kind: 'semester', year: 1, term: 'fall' });
+  assert.deepEqual(find('a')?.course, course('a', 'enrolled', { grade: 'F' }));
+  // 다시 계산만 하면 F 대로 미이수가 된다 — 되돌림은 적어 둔 상태로 돌린다
+  const recomputed = applyCurrentSemester(store().activePlan!.semesters, NOW, store().activePlan!.currentSemester).semesters;
+  assert.equal(
+    recomputed.flatMap((s) => s.courses).find((c) => c.id === 'a')?.status,
+    'failed',
+    'recomputing alone would not give the state before the request'
+  );
+  store().restoreCurrentSemester(snapshot);
+  assert.deepEqual(store().activePlan, original);
+});
+
+test('R6: courses changed, moved or added while the save was pending still follow the rule, as before', async () => {
+  store().setActivePlan(decidedPlan());
+  const snapshot = store().snapshotCurrentSemester()!;
+  store().setCurrentSemester(NEXT);
+  // 대기 중 조작: a 를 미이수 + F 로, c(이제 지난 학기 이수)를 미이수 + NP 로, d 를 1학년 2학기로 옮김, 새 과목
+  store().updateCourseStatus(1, 'spring', 'a', 'failed', 'F');
+  store().updateCourseStatus(2, 'spring', 'c', 'failed', 'NP');
+  store().moveCourse(3, 'spring', 1, 'fall', 'd');
+  store().addCourseToSemester(2, 'fall', course('new', 'planned'));
+  store().restoreCurrentSemester(snapshot);
+  assert.deepEqual(store().activePlan?.currentSemester, NOW);
+  assert.deepEqual(store().activePlan?.semesters.map((s) => `${s.year}-${s.term}:${s.courses.map((c) => `${c.id}=${c.status}${c.noCredit ? '!' : ''}${c.grade ? `:${c.grade}` : ''}`).join(',')}`), [
+    '1-spring:a=failed!:F,b=failed!', // 사용자가 바꾼 a 는 그대로 (예전 값의 규칙 — 지난 학기)
+    '1-fall:d=completed', // 옮긴 과목: 예전 값의 규칙
+    '2-spring:c=enrolled!:NP', // 바꾼 c: 예전 값의 규칙(수강중, 미이수 표시는 남는다)
+    '2-fall:new=planned', // 넣은 과목: 예전 값의 규칙
+    '3-spring:',
+  ]);
+});
+
+test('S3: a failed grade save on a current-semester course puts status, mark and grade back', async () => {
+  const queryClient = new QueryClient();
+  const handlers = createCourseStatusMutationHandlers(queryClient);
+  store().setActivePlan(decidedPlan());
+  store().updateCourseStatus(2, 'spring', 'c', 'enrolled', 'F');
+  const saved = find('c')!.course;
+
+  for (const grade of ['A+', null] as const) {
+    const input = { planId: 'member-plan', year: 2, term: 'spring' as Term, courseId: 'c', status: 'enrolled' as const, grade };
+    const context = await handlers.onMutate(input);
+    // 낙관적 반영: 수강중 그대로, 표시는 성적에 맞춰 꺼진다
+    assert.deepEqual(find('c')?.course, course('c', 'enrolled', grade ? { grade } : {}), String(grade));
+    handlers.onError(new Error('500'), input, context);
+    assert.deepEqual(find('c')?.course, saved, `${grade}: back to enrolled + F + mark`);
+    await handlers.onSettled(undefined, new Error('500'), input, context);
+  }
+  queryClient.clear();
+});
+
+test('restoreCourseStatus and revertMoveCourse decide an enrolled course that became past by the grade it ends up with (as the server does)', () => {
+  // 수강중 + F, 표시 없음 (F 가 있는 과목을 수강 중인 학기로 옮겨 오면 표시가 지워진다)
+  const graded = () => {
+    const plan = decidedPlan();
+    plan.semesters[1].courses[0] = course('c', 'enrolled', { grade: 'F' });
+    return plan;
+  };
+  // 성적 지우기 요청이 대기 중일 때 수강 중인 학기를 다음 학기로 바꿨고, 그 뒤 지우기 저장이 실패했다
+  store().setActivePlan(graded());
+  store().updateCourseStatus(2, 'spring', 'c', 'enrolled', null);
+  store().setCurrentSemester(NEXT);
+  assert.deepEqual(find('c')?.course, course('c', 'completed'));
+  store().restoreCourseStatus(2, 'spring', 'c', { status: 'enrolled', noCredit: false, grade: 'F' });
+  assert.deepEqual(find('c')?.course, course('c', 'failed', { noCredit: true, grade: 'F' }), 'the server kept F, so the semester change made it failed');
+
+  // 옮기기 저장이 실패한 경우도 같다 — 옮기기는 성적을 건드리지 않는다
+  store().setActivePlan(graded());
+  store().moveCourse(2, 'spring', 3, 'spring', 'c');
+  store().setCurrentSemester(NEXT);
+  store().revertMoveCourse({ sourceYear: 2, sourceTerm: 'spring', sourceIndex: 0, destYear: 3, destTerm: 'spring', courseId: 'c', createdDestSemester: false });
+  assert.deepEqual(find('c'), { slot: '2-spring', status: 'failed', noCredit: true, course: course('c', 'failed', { noCredit: true, grade: 'F' }) });
 });

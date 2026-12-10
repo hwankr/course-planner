@@ -5,11 +5,11 @@ import {
   applyCurrentSemester,
   courseStateOnAdd,
   courseStateOnMove,
-  courseStateOnStatusChange,
+  courseStatusRequest,
   parseCurrentSemester,
   withCourseState,
 } from '@/lib/currentSemester';
-import { applyGradeChange, gradeOnStatusChange, type Grade } from '@/lib/grades';
+import { applyGradeChange, type Grade } from '@/lib/grades';
 
 // Types
 export interface GuestPlannedCourse {
@@ -53,8 +53,9 @@ interface GuestPlanState {
   removeCourse: (planId: string, year: number, term: Term, courseId: string) => void;
   moveCourse: (planId: string, srcYear: number, srcTerm: Term, destYear: number, destTerm: Term, courseId: string) => void;
   /**
-   * 수강 중인 학기가 정해진 계획에서는 지난 학기 과목의 이수 ↔ 미이수만 받고 그 밖의 요청은 무시한다.
-   * grade: 없음 = 그대로, null = 지움, 값 = 새 상태와 맞을 때만 저장. 성적이 거절이면 상태도 바꾸지 않는다.
+   * 판단은 courseStatusRequest (서버 · 회원 스토어와 같다). 수강 중인 학기가 정해진 계획에서는 지난 학기 과목의
+   * 이수 ↔ 미이수와, 수강 중인 학기 과목의 성적('enrolled' + 성적, 상태는 그대로)만 받고 그 밖의 요청은 무시한다.
+   * grade: 없음 = 그대로, null = 지움, 값 = 새 상태가 수강중이거나 새 상태와 맞을 때만 저장. 성적이 거절이면 상태도 바꾸지 않는다.
    */
   updateCourseStatus: (
     planId: string,
@@ -295,12 +296,10 @@ export const useGuestPlanStore = create<GuestPlanState>()(
         const course = semester?.courses.find((c) => c.id === courseId);
         if (!semester || !course) return;
 
-        const change = courseStateOnStatusChange({ year, term }, plan.currentSemester, course, status);
+        const change = courseStatusRequest({ year, term }, plan.currentSemester, course, status, grade);
         if (!change.ok) return;
-        const gradeChange = gradeOnStatusChange(change.state.status, grade);
-        if (gradeChange.kind === 'reject') return;
         // 거절됐거나 결과가 지금과 같으면 쓰지 않는다 (계획 참조 · 구독 알림 · 저장 쓰기 없음)
-        const updated = applyGradeChange(withCourseState(course, change.state), gradeChange);
+        const updated = applyGradeChange(withCourseState(course, change.state), change.grade);
         if (updated === course) return;
 
         set({
@@ -318,7 +317,7 @@ export const useGuestPlanStore = create<GuestPlanState>()(
         const next = parseCurrentSemester(value);
         if (!plan || plan.id !== planId || !next) return 0;
 
-        // 처음 고르는 것이면(저장된 값 없음) status 만으로 미이수를 정한다
+        // 저장된 값이 없으면 처음 고르는 것 — 미이수를 정하는 법은 applyCurrentSemester
         const { semesters, changed } = applyCurrentSemester(plan.semesters, next, plan.currentSemester);
         set({ plan: { ...plan, currentSemester: next, semesters } });
         return changed;

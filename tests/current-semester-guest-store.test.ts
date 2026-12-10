@@ -351,7 +351,8 @@ test('guest: a grade is stored with its status (also in guest-plans), null remov
   guest().updateCourseStatus('guest-plan-1', 1, 'spring', 'a', 'completed', 'F');
   guest().updateCourseStatus('guest-plan-1', 1, 'spring', 'b', 'failed', 'A+');
   guest().updateCourseStatus('guest-plan-1', 1, 'spring', 'a', 'completed', 'A' as Grade);
-  guest().updateCourseStatus('guest-plan-1', 2, 'spring', 'c', 'enrolled', 'A+');
+  // 앞 학기 과목: 같은 상태라 상태 규칙은 통과하지만 예정에는 성적을 넣지 않는다 (수강중 과목의 성적은 이제 받는다)
+  guest().updateCourseStatus('guest-plan-1', 3, 'spring', 'd', 'planned', 'A+');
   assert.equal(memory.get('guest-plans'), before, 'rejected grades change nothing');
   // 성적 없이 상태만: 저장된 성적은 그대로
   guest().updateCourseStatus('guest-plan-1', 1, 'spring', 'b', 'completed');
@@ -501,4 +502,44 @@ test('guest: a rejected or no-change status request does not touch the plan — 
   assert.equal(notified, 1);
   assert.equal(writes.mock.callCount(), 1);
   assert.equal(storedCourse('a')?.grade, 'B0');
+});
+
+// ── 수강 중인 학기 과목의 성적 (current-semester-grade T1) ──────────────────
+
+test('guest: a current-semester course takes a grade and stays enrolled; the mark follows the grade; it is saved and back after a reload', async () => {
+  guest().setCurrentSemester('guest-plan-1', NOW);
+  guest().updateCourseStatus('guest-plan-1', 2, 'spring', 'c', 'enrolled', 'A+');
+  assert.deepEqual(storedCourse('c'), course('c', 'enrolled', { grade: 'A+' }));
+  guest().updateCourseStatus('guest-plan-1', 2, 'spring', 'c', 'enrolled', 'F');
+  assert.deepEqual(storedCourse('c'), course('c', 'enrolled', { noCredit: true, grade: 'F' }));
+  // 새로 고침: 저장값에서 그대로 돌아온다
+  await reopen(memory.get('guest-plans')!);
+  assert.deepEqual(find('c'), { slot: '2-spring', course: course('c', 'enrolled', { noCredit: true, grade: 'F' }) });
+  guest().updateCourseStatus('guest-plan-1', 2, 'spring', 'c', 'enrolled', 'P');
+  assert.deepEqual(storedCourse('c'), course('c', 'enrolled', { grade: 'P' }));
+  guest().updateCourseStatus('guest-plan-1', 2, 'spring', 'c', 'enrolled', null);
+  assert.deepEqual(storedCourse('c'), course('c', 'enrolled'));
+  assert.doesNotMatch(JSON.stringify(stored()?.semesters[1]), /grade|noCredit/);
+  // 상태는 바꿀 수 없다
+  const raw = memory.get('guest-plans');
+  guest().updateCourseStatus('guest-plan-1', 2, 'spring', 'c', 'completed', 'A+');
+  guest().updateCourseStatus('guest-plan-1', 2, 'spring', 'c', 'failed', 'F');
+  assert.equal(memory.get('guest-plans'), raw);
+});
+
+test('guest: moving the current semester on turns a graded enrolled course into its result, and back again', () => {
+  guest().setCurrentSemester('guest-plan-1', NOW);
+  guest().updateCourseStatus('guest-plan-1', 2, 'spring', 'c', 'enrolled', 'NP');
+  assert.equal(guest().setCurrentSemester('guest-plan-1', { kind: 'semester', year: 2, term: 'fall' }), 1);
+  assert.deepEqual(storedCourse('c'), course('c', 'failed', { noCredit: true, grade: 'NP' }));
+  guest().setCurrentSemester('guest-plan-1', NOW);
+  assert.deepEqual(storedCourse('c'), course('c', 'enrolled', { noCredit: true, grade: 'NP' }));
+  guest().updateCourseStatus('guest-plan-1', 2, 'spring', 'c', 'enrolled', 'B+');
+  guest().setCurrentSemester('guest-plan-1', { kind: 'done' });
+  assert.deepEqual(storedCourse('c'), course('c', 'completed', { grade: 'B+' }));
+});
+
+test('guest undecided plan: an enrolled course takes a grade without a mark', () => {
+  guest().updateCourseStatus('guest-plan-1', 2, 'spring', 'c', 'enrolled', 'F');
+  assert.deepEqual(storedCourse('c'), course('c', 'enrolled', { grade: 'F' }));
 });

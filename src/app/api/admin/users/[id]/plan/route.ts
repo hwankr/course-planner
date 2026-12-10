@@ -1,6 +1,6 @@
 /**
  * @api-separable
- * @endpoint GET /api/admin/users/:id/plan - 사용자 수강계획 조회 (관리자, 과목 성적 제외)
+ * @endpoint GET /api/admin/users/:id/plan - 사용자 수강계획 조회 (관리자, 과목 성적 · 수강중 · 예정 과목의 미이수 표시 제외)
  * @service planService.findByUserForAdmin
  * @migration-notes Express 변환 시: app.get('/api/admin/users/:id/plan', ...)
  */

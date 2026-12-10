@@ -47,25 +47,26 @@ test('parseGrade takes exactly the listed strings and fixes nothing', () => {
   assert.equal('grade' in gradeField(undefined), false, 'no grade key without a value');
 });
 
-test('effectiveGrade: only a listed grade that matches the status is read', () => {
+test('effectiveGrade: a listed grade is read when it matches the status, and any listed grade on an enrolled course', () => {
   for (const status of STATUSES) {
     for (const grade of GRADES) {
-      const expected = statusForGrade(grade) === status ? grade : null;
+      const expected = status === 'enrolled' || statusForGrade(grade) === status ? grade : null;
       assert.equal(effectiveGrade({ status, grade }), expected, `${status} ${grade}`);
     }
     assert.equal(effectiveGrade({ status }), null, `${status} without a grade`);
     for (const value of NOT_GRADES) assert.equal(effectiveGrade({ status, grade: value }), null, `${status} ${JSON.stringify(value)}`);
   }
-  // 예정 · 수강중 과목은 성적이 있어도 읽지 않는다 (옮기거나 수강 중인 학기를 바꿔 상태가 맞지 않게 된 경우)
+  // 예정 과목은 성적이 있어도 읽지 않는다 (옮기거나 수강 중인 학기를 바꿔 상태가 맞지 않게 된 경우)
   assert.equal(effectiveGrade({ status: 'planned', grade: 'A+' }), null);
-  assert.equal(effectiveGrade({ status: 'enrolled', grade: 'F' }), null);
+  // 수강중 과목은 상태가 그대로인 채 넣은 성적을 읽는다 (F · NP 도)
+  assert.equal(effectiveGrade({ status: 'enrolled', grade: 'F' }), 'F');
   // 상태와 맞지 않는 성적, 예전에 저장된 낡은 문자열
   assert.equal(effectiveGrade({ status: 'completed', grade: 'F' }), null);
   assert.equal(effectiveGrade({ status: 'failed', grade: 'A+' }), null);
   assert.equal(effectiveGrade({ status: 'completed', grade: 'A' }), null);
 });
 
-test('gradeOnStatusChange: undefined keeps, null clears, a listed grade is set only when it matches, anything else is rejected', () => {
+test('gradeOnStatusChange: undefined keeps, null clears, a listed grade is set when it matches or the new status is enrolled, anything else is rejected', () => {
   assert.equal(GRADE_INVALID, '성적 값이 올바르지 않아요.');
   assert.equal(GRADE_STATUS_MISMATCH, '성적과 이수 여부가 맞지 않아요.');
   for (const status of STATUSES) {
@@ -73,7 +74,8 @@ test('gradeOnStatusChange: undefined keeps, null clears, a listed grade is set o
     assert.deepEqual(gradeOnStatusChange(status, undefined), { kind: 'keep' }, status);
     assert.deepEqual(gradeOnStatusChange(status, null), { kind: 'clear' }, status);
     for (const grade of GRADES) {
-      const expected = statusForGrade(grade) === status
+      // 수강중: 상태는 그대로 어느 성적이든 넣는다 · 예정: 어느 성적도 받지 않는다
+      const expected = status === 'enrolled' || statusForGrade(grade) === status
         ? { kind: 'set', grade }
         : { kind: 'reject', reason: GRADE_STATUS_MISMATCH };
       assert.deepEqual(gradeOnStatusChange(status, grade), expected, `${status} ${grade}`);
@@ -144,7 +146,6 @@ test('computeGpa: credit-weighted over A+–F, F counts as 0 with its credits, P
     c(3, 'failed'), // 성적 없는 미이수
     c(3, 'completed'), // 성적 없는 이수
     c(3, 'planned', 'A+'), // 예정 과목에 남은 성적
-    c(3, 'enrolled', 'B0'),
     c(3, 'completed', 'F'), // 상태와 맞지 않는 성적
     c(3, 'failed', 'A+'),
     c(3, 'completed', 'A'), // 낡은 문자열

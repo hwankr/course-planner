@@ -9,13 +9,13 @@ import {
   applyCurrentSemester,
   courseStateOnAdd,
   courseStateOnMove,
-  courseStateOnStatusChange,
+  courseStatusRequest,
   parseCurrentSemester,
   recomputeCourseState,
   semesterPosition,
   withCourseState,
 } from '@/lib/currentSemester';
-import { applyGradeChange, gradeOnStatusChange, withGrade, type Grade } from '@/lib/grades';
+import { applyGradeChange, parseGrade, withGrade, type Grade } from '@/lib/grades';
 
 interface PlannedCourse {
   id: string;
@@ -48,8 +48,8 @@ interface Plan {
 export interface CurrentSemesterSnapshot {
   planId: string;
   currentSemester: CurrentSemester | null;
-  /** 과목 ID → 요청 전 학기와 상태 */
-  courses: Record<string, { year: number; term: Term; status: PlannedCourse['status']; noCredit: boolean }>;
+  /** 과목 ID → 요청 전 학기와 상태 · 성적 (성적은 그 사이 과목이 바뀌었는지 볼 때만 쓴다) */
+  courses: Record<string, { year: number; term: Term; status: PlannedCourse['status']; noCredit: boolean; grade: Grade | null }>;
 }
 
 interface PlanState {
@@ -83,9 +83,10 @@ interface PlanState {
     courseId: string
   ) => void;
   /**
-   * 과목별 상태 변경. 수강 중인 학기가 정해진 계획에서는 지난 학기 과목의 이수 ↔ 미이수만 받고
-   * 그 밖의 요청은 무시한다(서버도 거절한다). noCredit 은 'failed' 일 때만 true 로 맞춘다.
-   * grade: 없음 = 그대로, null = 지움, 값 = 새 상태와 맞을 때만 저장. 성적이 거절이면 상태도 바꾸지 않는다(서버도 거절한다).
+   * 과목별 상태 변경 (판단은 courseStatusRequest — 서버와 같다). 수강 중인 학기가 정해진 계획에서는 지난 학기 과목의
+   * 이수 ↔ 미이수와, 수강 중인 학기 과목의 성적('enrolled' + 성적, 상태는 그대로)만 받고 그 밖의 요청은 무시한다(서버도 거절한다).
+   * noCredit 은 'failed' 일 때, 또는 수강중 과목에 F · NP 를 넣었을 때만 true 로 맞춘다.
+   * grade: 없음 = 그대로, null = 지움, 값 = 새 상태가 수강중이거나 새 상태와 맞을 때만 저장. 성적이 거절이면 상태도 바꾸지 않는다(서버도 거절한다).
    */
   updateCourseStatus: (
     year: number,
@@ -110,7 +111,11 @@ interface PlanState {
   setCurrentSemester: (value: CurrentSemester) => number;
   /** 수강 중인 학기를 바꾸기 전 상태를 적어 둔다 (저장 실패 때 restoreCurrentSemester 에 넘긴다) */
   snapshotCurrentSemester: () => CurrentSemesterSnapshot | null;
-  /** 수강 중인 학기 저장 실패 — 요청 전 값과 과목 상태로 돌린다. 그 사이 다른 조작(과목 추가 등)은 덮지 않는다 */
+  /**
+   * 수강 중인 학기 저장 실패 — 요청 전 값과 과목 상태로 돌린다. 그 사이 다른 조작(과목 추가 · 옮기기 · 상태 변경)은 덮지 않는다.
+   * 정해져 있던 값으로 돌아갈 때 같은 학기에 그대로 있고 그 사이 바뀌지 않은 과목은 적어 둔 상태로 돌린다
+   * (수강중 과목의 성적이 지난 학기 결과를 정하므로 다시 계산이 왕복해도 같다는 보장이 없다).
+   */
   restoreCurrentSemester: (snapshot: CurrentSemesterSnapshot) => void;
 
   // 저장 실패 되돌리기: 낙관적 갱신(addCourseToSemester · moveCourse) 전의 화면으로 돌린다.
@@ -278,13 +283,11 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     const course = semester.courses.find((c) => c.id === courseId);
     if (!course) return;
 
-    const change = courseStateOnStatusChange({ year, term }, activePlan.currentSemester, course, status);
+    const change = courseStatusRequest({ year, term }, activePlan.currentSemester, course, status, grade);
     if (!change.ok) return;
-    const gradeChange = gradeOnStatusChange(change.state.status, grade);
-    if (gradeChange.kind === 'reject') return;
 
     // 상태가 같고 성적만 바뀌는 변경도 반영한다 — 성적까지 입힌 뒤에 변화가 없는지 본다
-    const updated = applyGradeChange(withCourseState(course, change.state), gradeChange);
+    const updated = applyGradeChange(withCourseState(course, change.state), change.grade);
     if (updated === course) return;
     semester.courses = semester.courses.map((c) => (c === course ? updated : c));
     set({ activePlan: updatedPlan });
@@ -301,6 +304,8 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     if (!semester || !course) return;
 
     let updated = course;
+    // 되돌린 뒤의 성적 — 규칙은 이 성적으로 정한다(수강중 과목이 그 사이 지난 학기가 됐으면 성적이 결과를 정한다)
+    const grade = previous.grade !== undefined ? previous.grade : course.grade;
     // 아직 고르지 않은 계획: 과목이 어디에 있든 요청 전 상태로 (예전과 같다)
     // 정해진 계획: 과목이 요청한 학기에 그대로 있을 때만, 지금 위치의 규칙으로 요청 전 미이수 표시를 되살린다
     if (!decided || isSlot(semester, year, term)) {
@@ -308,7 +313,7 @@ export const usePlanStore = create<PlanState>((set, get) => ({
       // 아직 고르지 않은 계획은 미이수 표시를 두지 않는다 — 요청 전 상태만 돌린다 (그 사이 처음 고르기가 실패해
       // 고르지 않은 계획으로 돌아왔어도 정해진 동안 적은 표시를 되살리지 않는다)
       const state = position
-        ? recomputeCourseState({ status: previous.status, noCredit: previous.noCredit === true }, position)
+        ? recomputeCourseState({ status: previous.status, noCredit: previous.noCredit === true, grade }, position)
         : { status: previous.status, noCredit: false };
       updated = withCourseState(updated, state);
     }
@@ -342,7 +347,13 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     const courses: CurrentSemesterSnapshot['courses'] = {};
     for (const semester of activePlan.semesters) {
       for (const course of semester.courses) {
-        courses[course.id] = { year: semester.year, term: semester.term, status: course.status, noCredit: course.noCredit === true };
+        courses[course.id] = {
+          year: semester.year,
+          term: semester.term,
+          status: course.status,
+          noCredit: course.noCredit === true,
+          grade: parseGrade(course.grade),
+        };
       }
     }
     return { planId: activePlan.id, currentSemester: parseCurrentSemester(activePlan.currentSemester), courses };
@@ -355,9 +366,31 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     const previous = snapshot.currentSemester;
     let semesters: Semester[];
     if (previous) {
-      // 정해져 있던 값으로 다시 계산한다 — 다시 계산은 왕복해도 상태가 같으므로 요청 전 상태가 돌아오고,
-      // 그 사이 넣거나 옮긴 과목은 예전 값의 규칙을 따른다
-      semesters = applyCurrentSemester(activePlan.semesters, previous, activePlan.currentSemester ?? previous).semesters;
+      // 정해져 있던 값으로 돌린다. 다시 계산만으로는 요청 전 상태가 돌아온다는 보장이 없다 — 수강중을 거친 과목은
+      // 그 성적이 지난 학기의 결과를 정한다(예: 옮기기로 가려졌던 F 가 수강중에서 보였다가 미이수가 된다).
+      // - 같은 학기에 그대로 있고 실패한 요청이 만든 상태 그대로인 과목: 적어 둔 status · noCredit 으로
+      // - 그 사이 넣거나 옮기거나 상태 · 성적을 바꾼 과목: 지금처럼 예전 값의 규칙으로 다시 계산한다
+      const applied = activePlan.currentSemester ?? previous;
+      const recomputed = applyCurrentSemester(activePlan.semesters, previous, applied).semesters;
+      semesters = recomputed.map((semester, index) => {
+        const source = activePlan.semesters[index];
+        const position = semesterPosition(semester, applied);
+        let touched = false;
+        const courses = semester.courses.map((course, i) => {
+          const before = snapshot.courses[course.id];
+          const now = source.courses[i];
+          if (!before || !position || !isSlot(semester, before.year, before.term)) return course;
+          // 실패한 요청이 적어 둔 상태에서 계산했을 상태와 지금이 같고 성적도 그대로면 그 사이 바뀌지 않은 과목이다
+          const forward = recomputeCourseState(before, position);
+          const untouched =
+            now.status === forward.status && (now.noCredit === true) === forward.noCredit && parseGrade(now.grade) === before.grade;
+          if (!untouched) return course;
+          const restored = withCourseState(course, { status: before.status, noCredit: before.noCredit });
+          if (restored !== course) touched = true;
+          return restored;
+        });
+        return touched ? { ...semester, courses } : semester;
+      });
     } else {
       // 처음 고르기가 실패: 요청 전 상태를 적어 둔 과목 중 같은 학기에 그대로 있는 과목을 그 상태로 돌린다.
       // 고르지 않은 계획으로 돌아가므로 어느 과목에도 미이수 표시를 남기지 않는다
@@ -422,7 +455,8 @@ export const usePlanStore = create<PlanState>((set, get) => ({
       const before = statusBeforeMove.get(courseId);
       statusBeforeMove.delete(courseId);
       if (sourcePosition) {
-        course = withCourseState(course, recomputeCourseState(before ?? course, sourcePosition));
+        // 옮기기는 성적을 건드리지 않는다 — 수강중 과목이 그 사이 지난 학기가 됐으면 그 성적이 결과를 정한다(서버와 같다)
+        course = withCourseState(course, recomputeCourseState({ ...(before ?? course), grade: course.grade }, sourcePosition));
       } else if (sourceYear !== destYear || sourceTerm !== destTerm) {
         course = withCourseState(course, { status: course.status, noCredit: false });
       }

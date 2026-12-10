@@ -22,13 +22,12 @@ import {
   applyCurrentSemesterInPlace,
   courseStateOnAdd,
   courseStateOnMove,
-  courseStateOnStatusChange,
+  courseStatusRequest,
   parseCurrentSemester,
   type CourseState,
   type CourseStateAccessor,
   type CourseStatus,
 } from '@/lib/currentSemester';
-import { gradeOnStatusChange } from '@/lib/grades';
 
 /**
  * Version error retry wrapper for Mongoose optimistic concurrency control.
@@ -104,11 +103,15 @@ function readCurrentSemester(plan: object): CurrentSemester | null {
   return parseCurrentSemester(readField(plan, 'currentSemester'));
 }
 
-/** 계획 문서의 과목(하위 문서)에 규칙이 정한 status · noCredit 을 쓴다. noCredit 은 true 일 때만 저장한다 */
+/**
+ * 계획 문서의 과목(하위 문서)에 규칙이 정한 status · noCredit 을 쓴다. noCredit 은 true 일 때만 저장한다.
+ * 읽을 때는 성적도 넘긴다 — 수강중 과목이 지난 학기가 될 때 규칙이 그 성적으로 이수 · 미이수를 정한다(성적은 쓰지 않는다)
+ */
 const documentCourseState: CourseStateAccessor<object> = {
   read: (course) => ({
     status: readField(course, 'status') as CourseStatus,
     noCredit: readField(course, 'noCredit') === true,
+    grade: readField(course, 'grade'),
   }),
   write: (course, state: CourseState) => {
     if (readField(course, 'status') !== state.status) writeField(course, 'status', state.status);
@@ -211,14 +214,18 @@ async function findByUser(userId: string): Promise<IPlanDocument | null> {
   return Plan.findOne({ user: userId }).populate(POPULATE_COURSES).lean();
 }
 
-/** 관리자용 계획 읽기 결과 — Mongoose 문서 메서드가 없는 평범한 읽기 전용 객체이고, 과목에 성적(grade)이 없다 */
+/**
+ * 관리자용 계획 읽기 결과 — Mongoose 문서 메서드가 없는 평범한 읽기 전용 객체이고, 과목에 성적(grade)이 없다.
+ * 수강중 · 예정 과목에는 미이수 표시(noCredit)도 없다 (지난 학기 과목만 있을 수 있다).
+ */
 export type AdminPlannedCourse = Readonly<Omit<PlannedCourse, 'grade'>>;
 export type AdminSemesterPlan = Readonly<Omit<SemesterPlan, 'courses'>> & { readonly courses: ReadonlyArray<AdminPlannedCourse> };
 export type AdminPlanView = Readonly<Omit<IPlan, 'semesters'>> & { readonly semesters: ReadonlyArray<AdminSemesterPlan> };
 
 /**
- * 관리자용 계획 조회 — findByUser 와 같은 계획에서 과목 성적(grade)만 뺀다 (성적은 학생 본인만 본다).
- * 다른 필드와 모양은 findByUser 와 같다.
+ * 관리자용 계획 조회 — findByUser 와 같은 계획에서 과목 성적(grade)을 뺀다 (성적은 학생 본인만 본다).
+ * 수강중 · 예정 과목은 미이수 표시(noCredit)도 뺀다 — 수강중 과목의 표시는 학생이 넣은 성적(F · NP)에서 온다.
+ * 지난 학기 과목(이수 · 미이수)의 status · noCredit 은 그대로 둔다. 다른 필드와 모양은 findByUser 와 같다.
  */
 async function findByUserForAdmin(userId: string): Promise<AdminPlanView | null> {
   const plan = await findByUser(userId);
@@ -228,9 +235,10 @@ async function findByUserForAdmin(userId: string): Promise<AdminPlanView | null>
     semesters: plan.semesters.map((semester) => ({
       ...semester,
       courses: semester.courses.map((course): AdminPlannedCourse => {
-        const withoutGrade = { ...course };
-        delete withoutGrade.grade;
-        return withoutGrade;
+        const view = { ...course };
+        delete view.grade;
+        if (view.status === 'enrolled' || view.status === 'planned') delete view.noCredit;
+        return view;
       }),
     })),
   };
@@ -417,12 +425,15 @@ async function removeCourseFromSemester(
 }
 
 /**
- * 과목 상태 업데이트 (완료, 수강중 등)
+ * 과목 상태 업데이트 (완료, 수강중 등) — 판단은 courseStatusRequest(상태 규칙 → 성적 규칙 → 수강중 미이수 표시)
  * - 수강 중인 학기가 정해진 계획: 지난 학기 과목의 'completed' · 'failed' 만 받는다(같은 상태로의 요청은 변화 없이 성공).
  *   그 밖에는 PlanInputError (사용자용 사유). noCredit(미이수 표시)은 'failed' 면 true, 'completed' 면 지운다.
+ *   수강 중인 학기 과목은 상태를 바꿀 수 없고 성적만 'enrolled' 요청으로 넣고 지운다 — 상태는 수강중 그대로이고,
+ *   noCredit 은 넣은 성적이 F · NP 면 true, 다른 성적이나 지움이면 지운다(성적 없는 요청은 그대로).
  * - 아직 고르지 않은 계획: 네 값을 모두 받는다. noCredit 은 쓰지 않고, 남아 있으면 지운다('failed' 여도).
  * - 성적(grade): 상태 규칙을 통과한 뒤 성적 규칙(gradeOnStatusChange)을 따른다. 없음 = 그대로, null = 지움,
- *   성적 값은 새 상태와 맞을 때만 저장한다. 거절이면 PlanInputError 이고 아무것도 저장하지 않는다.
+ *   성적 값은 새 상태가 수강중이면 어느 성적이든, 이수 · 미이수면 그 상태와 맞을 때만 저장한다.
+ *   거절이면 PlanInputError 이고 아무것도 저장하지 않는다.
  */
 async function updateCourseStatus(
   planId: string,
@@ -449,22 +460,20 @@ async function updateCourseStatus(
     if (!courseEntry) return null;
 
     const current = readCurrentSemester(plan);
-    const change = courseStateOnStatusChange(
+    const change = courseStatusRequest(
       { year, term },
       current,
       documentCourseState.read(courseEntry),
-      status
+      status,
+      grade
     );
     if (!change.ok) {
       throw new PlanInputError(change.reason);
     }
-    const gradeChange = gradeOnStatusChange(change.state.status, grade);
-    if (gradeChange.kind === 'reject') {
-      throw new PlanInputError(gradeChange.reason);
-    }
 
     documentCourseState.write(courseEntry, change.state);
     // 성적은 상태 규칙이 건드리지 않는다 — 요청에 실린 성적만 쓰고 지운다(지우면 Mongoose 는 $unset)
+    const gradeChange = change.grade;
     if (gradeChange.kind !== 'keep') {
       const nextGrade = gradeChange.kind === 'set' ? gradeChange.grade : undefined;
       if (readField(courseEntry, 'grade') !== nextGrade) writeField(courseEntry, 'grade', nextGrade);
@@ -669,7 +678,7 @@ async function setCurrentSemester(
     const plan = await Plan.findById(planId);
     if (!plan) return null;
 
-    // 처음 고르는 것인지(저장된 값이 없음)에 따라 미이수 표시를 읽는 법이 다르다 — 처음이면 status 만 본다
+    // 바꾸기 전 값(없으면 처음 고르는 것)을 넘긴다 — 미이수를 정하는 법은 applyCurrentSemester
     const previous = readCurrentSemester(plan);
     writeField(plan, 'currentSemester', next);
     applyCurrentSemesterInPlace(plan.semesters, next, previous, documentCourseState);

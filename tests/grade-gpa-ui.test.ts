@@ -243,14 +243,15 @@ test('CourseCard: 블록 이름 · 말풍선 둘째 줄 끝에 성적 A+ (성적
   assert.equal(courseCardText(course('c1', 'planned', 'B0')).groupLabel, '통계학(1), 전공핵심, 3학점, 예정');
 });
 
-test('CourseCard: 내보내기 · 떠 있는 그림 · 지금/앞 학기 · 정하지 않은 계획은 글리프만 — 내보내기에는 성적 글자도 이름도 없다', () => {
+test('CourseCard: 내보내기 · 떠 있는 그림 · 앞 학기 · 정하지 않은 계획은 글리프만 — 내보내기에는 성적 글자도 이름도 없다', () => {
   const exported = card('completed', 'A+', { exporting: true });
   assert.doesNotMatch(exported, /aria-haspopup="menu"/);
   assert.doesNotMatch(exported, /A\+|성적/);
   assert.equal(courseCardText(course('c1', 'completed', 'A+'), { exporting: true }).tooltipDetail, '전공핵심 · C1 · 3학점 · 이수');
   for (const html of [
     card('completed', 'A+', { floating: true }),
-    card('enrolled', 'A+'),
+    // 정하지 않은 계획의 수강중 과목(칩 없음) — 수강 중인 학기를 정한 계획의 수강중 과목은 칩이 붙는다(아래 수강중 칩 테스트)
+    card('enrolled', 'A+', { statusEditable: false }),
     card('failed', 'F', { statusEditable: false }),
   ]) {
     assert.doesNotMatch(html, /aria-haspopup="menu"/);
@@ -557,4 +558,216 @@ test('RequirementsSummary (모바일): 평점 칸이 열 수에 들어간다 —
   const without = summary('mobile', [course('m', 'completed', undefined, { category: 'major_required' })]);
   assert.doesNotMatch(without, GPA_TILE);
   assert.match(without, /grid-cols-3/);
+});
+
+// ── 수강 중인 학기 과목의 성적 (current-semester-grade T1) ──────────────────
+
+const HALF = (size: string) =>
+  `<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" class="shrink-0 ${size}"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.8"></circle><path d="M8 2.4a5.6 5.6 0 0 1 0 11.2z" fill="currentColor"></path></svg>`;
+/** 성적 없는 수강중 칩: 이수 칩(HEAD_CHIPS)과 같은 크기 · 여백 · 글자 크기, 글자색만 Accent, hover · 열림에서 글자색을 바꾸지 않는다 */
+const ENROLLED_CHIPS = {
+  block: `<button type="button" aria-haspopup="menu" aria-expanded="false" aria-label="통계학(1) 상태, 수강중" class="group/status cursor-pointer inline-flex shrink-0 items-center rounded-full border font-bold whitespace-nowrap transition-[background-color,border-color,color,filter] duration-[160ms] ease-out h-[18px] gap-[3px] text-[11px] border-transparent text-accent pr-[3px] pl-1 bg-transparent hover:border-line-strong hover:bg-surface relative z-[1] -my-0.5">${HALF('h-2.5 w-2.5')}${CHEVRON_BLOCK}</button>`,
+  row: `<button type="button" aria-haspopup="menu" aria-expanded="false" aria-label="통계학(1) 상태, 수강중" class="group/status cursor-pointer inline-flex h-11 min-w-11 shrink-0 items-center justify-center focus-visible:outline-none"><span class="inline-flex shrink-0 items-center rounded-full border font-bold whitespace-nowrap transition-[background-color,border-color,color,filter] duration-[160ms] ease-out h-[30px] gap-[5px] text-[13px] border-transparent text-accent px-2 bg-transparent group-hover/status:border-line-strong group-hover/status:bg-surface ${ROW_FOCUS}">${HALF('h-[13px] w-[13px]')}수강중${CHEVRON_ROW}</span></button>`,
+};
+
+test('수강중 칩(성적 없음): 블록 ◐ ▾ · 행 ◐ 수강중 ▾ — 이수 칩과 같은 구조, 글자색만 Accent', () => {
+  for (const variant of ['block', 'row'] as const) {
+    assert.equal(chip(card('enrolled', undefined, { variant })), ENROLLED_CHIPS[variant]);
+    // 이수 칩과 글자색 · hover 글자색 · 글리프 · 글자만 다르다
+    const normalize = (html: string) =>
+      html
+        .replace(/ text-ink-2| text-accent/, '')
+        .replace(/ (group-)?hover(\/status)?:text-ink/, '')
+        .replace(/<svg aria-hidden="true" width="14"[\s\S]*?<\/svg>/, 'GLYPH')
+        .replace(/GLYPH(이수|수강중)/, 'GLYPH')
+        .replace(/상태, (이수|수강중)/, '상태, X');
+    assert.equal(normalize(ENROLLED_CHIPS[variant]), normalize(HEAD_CHIPS[`${variant}/completed`]), variant);
+  }
+});
+
+test('수강중 칩(성적 있음): 이수 성적 칩과 같은 흰 알약 — F · NP 도 같은 클래스, 읽는 이름 끝에 성적', () => {
+  const classOf = (status: Status, grade: Grade, variant: 'block' | 'row') =>
+    chip(card(status, grade, { variant }))!.match(/class="([^"]*)"/g)!.join();
+  for (const variant of ['block', 'row'] as const) {
+    for (const grade of ['A+', 'A0', 'B+', 'B0', 'C+', 'C0', 'D+', 'D0', 'F', 'P', 'NP'] as const) {
+      const html = chip(card('enrolled', grade, { variant }))!;
+      assert.equal(classOf('enrolled', grade, variant), classOf('completed', 'A+', variant), `${variant} ${grade}`);
+      assert.match(html, new RegExp(`aria-label="통계학\\(1\\) 상태, 수강중, 성적 ${grade.replace('+', '\\+')}"`));
+      assert.match(html, new RegExp(`>${grade.replace('+', '\\+')}<svg[^>]*lucide-chevron-down`));
+      assert.doesNotMatch(html, /negative|text-accent|M8 2\.4a5\.6/, `${variant} ${grade}: 미이수 채움 · Accent 글자 · ◐ 없음`);
+    }
+  }
+});
+
+test('수강중 과목: 블록 · 행 모양은 성적이 있어도 수강중(1.5px Accent · 흰 면), 이름 · 말풍선 끝에 성적', () => {
+  for (const variant of ['block', 'row'] as const) {
+    for (const grade of [undefined, 'A+', 'F'] as const) {
+      assert.match(card('enrolled', grade, { variant }), /border-\[1\.5px\] border-accent bg-surface/, `${variant} ${grade}`);
+    }
+  }
+  const text = courseCardText(course('c1', 'enrolled', 'A+'));
+  assert.equal(text.grade, 'A+');
+  assert.equal(text.groupLabel, '통계학(1), 전공핵심, 3학점, 수강중, 성적 A+');
+  assert.equal(text.tooltipDetail, '전공핵심 · C1 · 3학점 · 수강중 · 성적 A+');
+  assert.equal(courseCardText(course('c1', 'enrolled', 'NP')).groupLabel, '통계학(1), 전공핵심, 3학점, 수강중, 성적 NP');
+  assert.equal(courseCardText(course('c1', 'enrolled')).groupLabel, '통계학(1), 전공핵심, 3학점, 수강중');
+  // 내보내기 캡처 · 떠 있는 그림에는 칩이 없고, 내보내기에는 성적도 없다
+  const exported = card('enrolled', 'A+', { exporting: true });
+  assert.doesNotMatch(exported, /aria-haspopup="menu"|A\+|성적/);
+  assert.equal(courseCardText(course('c1', 'enrolled', 'A+'), { exporting: true }).tooltipDetail, '전공핵심 · C1 · 3학점 · 수강중');
+  assert.doesNotMatch(card('enrolled', 'A+', { floating: true }), /aria-haspopup="menu"|>A\+</);
+});
+
+test('statusMenuChoice (수강중): 성적 칸은 수강중 + 그 성적, 없음은 수강중 + 지움 — 상태는 바뀌지 않는다', () => {
+  for (const grade of ['A+', 'B0', 'D0', 'F', 'P', 'NP'] as const) {
+    assert.deepEqual(statusMenuChoice({ status: 'enrolled', grade: null }, { kind: 'grade', grade }), { status: 'enrolled', grade });
+    assert.deepEqual(statusMenuChoice({ status: 'enrolled', grade: 'A0' }, { kind: 'grade', grade }), { status: 'enrolled', grade });
+  }
+  assert.deepEqual(statusMenuChoice({ status: 'enrolled', grade: 'F' }, { kind: 'grade', grade: null }), { status: 'enrolled', grade: null });
+  // 상태 행은 없다 — 와도 지금 값 그대로(부르지 않는다)
+  const current = { status: 'enrolled' as const, grade: 'B+' as const };
+  assert.deepEqual(statusMenuChoice(current, { kind: 'status', status: 'failed' }), current);
+});
+
+test('statusMenuMove (성적 그리드만): [A+ A0 B+] [B0 C+ C0] [D+ D0 F] [P NP 없음] — 위아래 같은 열 · 끝에서 돌고, 좌우는 행 안에서 멈춘다', () => {
+  // 번호: 0 A+ 1 A0 2 B+, 3 B0 4 C+ 5 C0, 6 D+ 7 D0 8 F, 9 P 10 NP 11 없음
+  const move = (i: number, key: string) => statusMenuMove(i, key, true);
+  assert.equal(move(0, 'ArrowDown'), 3);
+  assert.equal(move(1, 'ArrowDown'), 4);
+  assert.equal(move(8, 'ArrowDown'), 11); // F → 없음
+  assert.equal(move(9, 'ArrowDown'), 0); // 끝 행에서 첫 행으로 (같은 열)
+  assert.equal(move(11, 'ArrowDown'), 2); // 없음 → B+
+  assert.equal(move(0, 'ArrowUp'), 9); // 첫 행에서 끝 행으로
+  assert.equal(move(2, 'ArrowUp'), 11);
+  assert.equal(move(4, 'ArrowUp'), 1);
+  assert.equal(move(0, 'ArrowRight'), 1);
+  assert.equal(move(2, 'ArrowRight'), null); // 행 끝에서 멈춘다
+  assert.equal(move(3, 'ArrowLeft'), null);
+  assert.equal(move(10, 'ArrowLeft'), 9);
+  assert.equal(move(7, 'Home'), 0);
+  assert.equal(move(4, 'End'), 11);
+  assert.equal(move(-1, 'ArrowDown'), 0);
+  assert.equal(move(-1, 'ArrowUp'), 11);
+  assert.equal(move(5, 'Enter'), null);
+  // 지난 학기 메뉴(상태 두 행 + 그리드)의 이동은 그대로
+  assert.equal(statusMenuMove(13, 'ArrowDown'), 0);
+  assert.equal(statusMenuMove(1, 'End', false), 13);
+});
+
+const nowColumn = (variant: 'roadmap' | 'list', courses: ReturnType<typeof course>[], position: 'now' | 'past' | 'future' | null = 'now') =>
+  renderToStaticMarkup(
+    createElement(
+      DndContext,
+      null,
+      createElement(SemesterColumn, {
+        variant,
+        semester: { year: 2, term: 'spring', courses },
+        onRemoveCourse: () => {},
+        onStatusChange: () => {},
+        position,
+      })
+    )
+  );
+
+test('SemesterColumn (수강 중인 학기): 수강중 과목에 칩, 성적을 넣으면 머리에 평점 — 수강중 표시 · 학점 수는 그대로', () => {
+  const plain = [course('a', 'enrolled', undefined, { credits: 3 }), course('b', 'enrolled', undefined, { credits: 2 })];
+  const gradedNow = [course('a', 'enrolled', 'A+', { credits: 3 }), course('b', 'enrolled', undefined, { credits: 2 })];
+  for (const variant of ['roadmap', 'list'] as const) {
+    const before = nowColumn(variant, plain);
+    const after = nowColumn(variant, gradedNow);
+    assert.equal(before.match(/aria-haspopup="menu"/g)?.length, 2, `${variant}: 수강중 과목마다 칩`);
+    assert.doesNotMatch(before, /평점/);
+    assert.match(after, /평점 4\.50/);
+    assert.match(after, /aria-label="통계학\(1\) 상태, 수강중, 성적 A\+"/);
+    // 학기 머리의 읽는 이름: 수강중 표시 · 학점 · 과목 수는 그대로이고 평점만 더해진다
+    const head = (html: string) => html.match(/aria-label="(2학년 1학기[^"]*)"/)?.[1];
+    assert.equal(head(before), '2학년 1학기, 수강중, 5학점 · 2과목');
+    assert.equal(head(after), '2학년 1학기, 수강중, 5학점 · 평점 4.50 · 2과목');
+  }
+  // 정하지 않은 계획 · 앞 학기: 칩 없음 (성적이 있어도)
+  assert.doesNotMatch(nowColumn('roadmap', gradedNow, null), /aria-haspopup="menu"/);
+  assert.doesNotMatch(nowColumn('roadmap', [course('p', 'planned', 'A+')], 'future'), /aria-haspopup="menu"/);
+  // 수강 중인 학기에 수강중이 아닌 과목(실제로는 생기지 않는 조합)에는 칩이 없다
+  assert.doesNotMatch(nowColumn('roadmap', [course('c', 'completed', 'A+')]), /aria-haspopup="menu"/);
+});
+
+test('planGpaTile: 수강중 과목의 성적도 전체 · 전공 평점에 들어간다 (P · NP 는 빠지고 F 는 0점)', () => {
+  const tile = Summary.planGpaTile([
+    { courses: [course('a', 'completed', 'B0', { credits: 3 })] },
+    { courses: [course('b', 'enrolled', 'A+', { credits: 3 }), course('c', 'enrolled', 'F', { credits: 3, category: 'general_elective' }), course('d', 'enrolled', 'NP', { credits: 3 })] },
+  ]);
+  // 전체 (3 + 4.5 + 0) × 3 / 9 = 2.5 · 전공 (3 + 4.5) / 2 = 3.75
+  assert.deepEqual(tile, { total: '2.50', credits: 9, major: '3.75' });
+});
+
+// ── 좁은 터치 블록의 빼기(✕) 자리 (current-semester-grade T1-fix1 M1) ─────────────
+
+test('CourseCard 블록: 터치(hover:none) · 카드 168px 미만이면 ✕ 를 이름 줄 끝으로 — 마우스 배치 클래스는 그대로', () => {
+  const MOUSE_X = 'absolute top-1/2 right-full mr-1.5 h-[18px] w-[18px] -translate-y-1/2 rounded-[6px] border border-line bg-surface opacity-0 group-hover/course:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100';
+  const NARROW_X = ['top-auto', 'right-0', 'bottom-full', 'mr-0', 'mb-[5px]', 'translate-y-0'].map((c) => `[@media(hover:none)]:@max-[168px]/card:${c}`);
+  const groupClass = (html: string) => html.match(/<div[^>]*role="group"[^>]*class="([^"]*)"/)?.[1];
+  const xClass = (html: string) => html.match(/<button type="button" aria-label="통계학\(1\) 학기에서 빼기" class="([^"]*)"/)?.[1];
+  const wrapClass = (html: string) => html.match(/<span class="([^"]*)"><button type="button" aria-label="통계학\(1\) 학기에서 빼기"/)?.[1];
+  const nameClass = (html: string) => html.match(/<span class="([^"]*)">통계학\(1\)<\/span>/)?.[1];
+  const tokens = (cls: string | undefined) => (cls ?? '').split(' ').filter(Boolean);
+
+  for (const [status, grade] of [['enrolled', undefined], ['enrolled', 'A+'], ['completed', undefined], ['completed', 'A+'], ['failed', undefined], ['planned', undefined]] as const) {
+    const label = `${status} ${grade ?? '-'}`;
+    const html = card(status, grade, { statusEditable: status !== 'planned' });
+    assert.deepEqual(tokens(groupClass(html)), ['group/course', '@container/card', 'relative', 'min-w-0'], label);
+    const x = xClass(html);
+    assert.ok(x, `${label}: ✕ 가 있다`);
+    assert.ok(x!.includes(MOUSE_X), `${label}: 마우스 배치 클래스 그대로`);
+    assert.deepEqual(tokens(x).filter((c) => c.includes('/card:')), NARROW_X, label);
+    assert.deepEqual(tokens(wrapClass(html)), ['relative', 'inline-flex', 'shrink-0', 'items-center', '[@media(hover:none)]:@min-[168px]/card:ml-6'], label);
+    assert.ok(tokens(nameClass(html)).includes('[@media(hover:none)]:@max-[168px]/card:pr-[22px]'), label);
+    assert.doesNotMatch(html, /\[@media\(hover:none\)\]:ml-6/, label);
+  }
+
+  // 빼기가 없는 블록(목록 밖 · 끌기 그림)은 이름 · 둘째 줄에 ✕ 자리를 만들지 않는다
+  for (const props of [{ onRemove: undefined }, { floating: true }]) {
+    const html = card('enrolled', 'A+', props);
+    assert.equal(xClass(html), undefined);
+    assert.doesNotMatch(html, /@(?:max|min)-\[168px\]\/card:(?:pr|ml)-/);
+    assert.match(html, /@container\/card/);
+  }
+  // 모바일 행은 그대로 (폭 질의 상자 없음, ✕ 는 행 끝 44px)
+  const row = card('enrolled', 'A+', { variant: 'row' });
+  assert.doesNotMatch(row, /@container\/card|168px/);
+  assert.deepEqual(tokens(xClass(row)), ['inline-flex', 'shrink-0', 'items-center', 'justify-center', 'text-ink-2', 'hover:text-negative-strong', 'w-11', 'rounded-r-[9px]', 'hover:bg-fill']);
+});
+
+// ── 내보내기 캡처의 블록은 좁은 터치 배치를 쓰지 않는다 (current-semester-grade T1-fix2) ─────────────
+
+test('CourseCard 블록 내보내기 캡처: 빼기(onRemove)가 있어도 좁은 터치 토큰 · @container/card 가 없고 ✕ 는 둘째 줄 칩 왼쪽(ml-6) 그대로', () => {
+  const MOUSE_X = 'absolute top-1/2 right-full mr-1.5 h-[18px] w-[18px] -translate-y-1/2 rounded-[6px] border border-line bg-surface opacity-0 group-hover/course:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100';
+  const BASE_X = 'inline-flex shrink-0 items-center justify-center text-ink-2 hover:text-negative-strong';
+  const groupClass = (html: string) => html.match(/<div[^>]*role="group"[^>]*class="([^"]*)"/)?.[1];
+  const xClass = (html: string) => html.match(/<button type="button" aria-label="통계학\(1\) 학기에서 빼기" class="([^"]*)"/)?.[1];
+  const wrapClass = (html: string) => html.match(/<span class="([^"]*)"><button type="button" aria-label="통계학\(1\) 학기에서 빼기"/)?.[1];
+  const nameClass = (html: string) => html.match(/<span class="([^"]*)">통계학\(1\)<\/span>/)?.[1];
+  const tokens = (cls: string | undefined) => (cls ?? '').split(' ').filter(Boolean);
+
+  for (const [status, grade] of [['enrolled', undefined], ['enrolled', 'A+'], ['enrolled', 'F'], ['completed', 'A+'], ['failed', undefined], ['planned', undefined]] as const) {
+    const label = `${status} ${grade ?? '-'}`;
+    let removed = 0;
+    const html = card(status, grade, { exporting: true, onRemove: () => void (removed += 1) });
+    assert.equal(removed, 0);
+    assert.deepEqual(tokens(groupClass(html)), ['group/course', 'relative', 'min-w-0'], `${label}: 캡처에는 폭 질의 상자가 없다`);
+    assert.deepEqual(tokens(xClass(html)), tokens(`${BASE_X} ${MOUSE_X}`), `${label}: ✕ 는 둘째 줄 칩 왼쪽(마우스 배치와 같은 클래스)`);
+    assert.deepEqual(tokens(wrapClass(html)), ['relative', 'inline-flex', 'shrink-0', 'items-center', '[@media(hover:none)]:ml-6'], label);
+    const name = tokens(nameClass(html));
+    assert.ok(name.includes('[overflow-wrap:anywhere]'), `${label}: 캡처는 이름을 줄바꿈해 다 보여 준다`);
+    assert.equal(name.some((c) => c.includes('pr-')), false, `${label}: 이름 오른쪽 여백 없음`);
+    assert.doesNotMatch(html, /@max-\[168px\]\/card|@min-\[168px\]\/card|@container\/card/, label);
+    // 편집 화면(내보내기가 아님)의 같은 블록은 좁은 터치 배치를 그대로 쓴다
+    const editing = card(status, grade, { onRemove: () => {} });
+    assert.match(editing, /@container\/card/, label);
+    assert.ok(tokens(nameClass(editing)).includes('[@media(hover:none)]:@max-[168px]/card:pr-[22px]'), label);
+    assert.ok(tokens(wrapClass(editing)).includes('[@media(hover:none)]:@min-[168px]/card:ml-6'), label);
+  }
+  // 빼기가 없는 캡처 블록은 ✕ 자리도 만들지 않는다
+  const plain = card('enrolled', 'A+', { exporting: true, onRemove: undefined });
+  assert.equal(xClass(plain), undefined);
+  assert.doesNotMatch(plain, /ml-6|pr-\[22px\]|\/card/);
 });

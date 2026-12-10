@@ -2,7 +2,9 @@
  * 수강 중인 학기 규칙 — 과목 상태를 정하는 공용 순수 함수
  *
  * 수강 중인 학기를 고르면 그 앞 학기 과목은 이수, 그 학기는 수강중, 뒤 학기는 예정이다.
- * 지난 학기 과목만 과목별로 이수 ↔ 미이수(noCredit)를 바꾼다. 아직 고르지 않은 계획은 예전처럼 동작한다.
+ * 지난 학기 과목만 과목별로 이수 ↔ 미이수(noCredit)를 바꾼다. 수강 중인 학기 과목은 상태가 수강중 그대로인 채 성적만 넣고,
+ * 성적에 맞춰 미이수 표시를 둔다 — 그 학기가 지난 학기가 되면 넣은 성적대로 이수 · 미이수가 된다.
+ * 아직 고르지 않은 계획은 예전처럼 동작한다.
  * 저장된 status 가 계속 진실이다 — 값을 고를 때와 과목을 넣고 옮길 때 이 규칙으로 status 를 계산해 저장한다.
  *
  * 서버 서비스 · 회원 스토어 · 비회원 스토어가 같은 함수를 부른다.
@@ -10,6 +12,7 @@
  */
 
 import type { CurrentSemester, Term } from '@/types';
+import { gradeOnStatusChange, parseGrade, statusForGrade, type GradeChange } from '@/lib/grades';
 
 export type CourseStatus = 'planned' | 'enrolled' | 'completed' | 'failed';
 
@@ -21,10 +24,11 @@ export interface SemesterRef {
   term: Term;
 }
 
-/** 규칙이 읽는 과목 필드 */
+/** 규칙이 읽는 과목 필드. 성적은 수강중 과목이 지난 학기가 될 때의 결과를 정한다(저장값 그대로 — parseGrade 로 읽는다) */
 export interface CourseStatusFields {
   status: CourseStatus;
   noCredit?: boolean | null;
+  grade?: unknown;
 }
 
 /** 규칙이 정한 과목 상태. noCredit 이 false 면 저장하지 않는다(필드를 지운다) */
@@ -139,14 +143,21 @@ export function hasNoCreditMark(course: CourseStatusFields, decided = true): boo
 }
 
 /**
- * 수강 중인 학기를 고르거나 바꿀 때 과목 하나의 새 상태 (grade 등 다른 필드는 규칙이 건드리지 않는다).
- * decided = 바꾸기 전에 값이 정해져 있었는가. 처음 고를 때(false)는 status 만으로 미이수를 정한다.
+ * 수강 중인 학기를 고르거나 바꿀 때 과목 하나의 새 상태 (grade 등 다른 필드는 규칙이 읽기만 하고 건드리지 않는다).
+ * decided = 바꾸기 전에 값이 정해져 있었는가. 처음 고를 때(false)는 낡은 noCredit 을 무시한다.
+ * 수강중 과목에 올바른 성적이 있고 그 학기가 지난 학기가 되면 그 성적이 결과다 — A+ … D0 · P 는 이수, F · NP 는 미이수
+ * (처음 고를 때도 같다). 성적 없는 수강중 과목, 다른 status, 지금 · 앞 학기는 미이수 표시로 정한다.
  */
 export function recomputeCourseState(
   course: CourseStatusFields,
   position: SemesterPosition,
   decided = true
 ): CourseState {
+  const grade = position === 'past' && course.status === 'enrolled' ? parseGrade(course.grade) : null;
+  if (grade) {
+    const status = statusForGrade(grade);
+    return { status, noCredit: status === 'failed' };
+  }
   const mark = hasNoCreditMark(course, decided);
   return { status: statusFor(position, mark), noCredit: mark };
 }
@@ -181,8 +192,9 @@ interface SemesterWithCourses<C> {
 
 /**
  * 수강 중인 학기를 적용해 모든 과목의 status · noCredit 을 다시 계산한다 (입력을 바꾸지 않는다).
- * previous = 바꾸기 전의 값(계획에 저장돼 있던 값). 없거나 잘못된 값이면 처음 고르는 것이라 낡은 noCredit 을 무시하고
- * status 가 'failed' 인 과목만 미이수로 본다. 정해져 있었으면 noCredit · 'failed' 를 모두 미이수로 본다.
+ * previous = 바꾸기 전의 값(계획에 저장돼 있던 값). 없거나 잘못된 값이면 처음 고르는 것이라 낡은 noCredit 을 무시한다.
+ * 과목마다 recomputeCourseState 로 정한다 — 지난 자리가 된 수강중 과목은 올바른 성적을 먼저 본다(F · NP 면 미이수).
+ * 그 밖의 과목은 처음이면 status 'failed' 만, 정해져 있었으면 noCredit · 'failed' 를 모두 미이수로 본다.
  * 바뀐 과목이 없는 학기·과목은 같은 객체를 그대로 둔다.
  * changed = 다시 계산하기 전후에 status 가 달라진 과목 수. 잘못된 값이면 아무것도 바꾸지 않는다.
  */
@@ -295,7 +307,7 @@ export const STATUS_CHANGE_COMPLETED_OR_FAILED = '지난 학기 과목은 이수
  * 과목별 상태 변경.
  * - 아직 고르지 않은 계획: 네 값을 모두 받는다. noCredit 은 저장하지 않는다(있으면 지운다 — state.noCredit 은 늘 false).
  * - 정해진 계획: 지난 학기 과목의 'completed' · 'failed' 만 받는다('failed' → noCredit). 그 밖에는 거절(ok: false, 사용자용 사유).
- *   다만 이미 같은 상태로의 요청은 받는다(변화 없음).
+ *   다만 이미 같은 상태로의 요청은 받는다(변화 없음) — 수강 중인 학기 과목의 성적 요청이 이렇게 온다('enrolled').
  */
 export function courseStateOnStatusChange(
   semester: SemesterRef,
@@ -315,6 +327,38 @@ export function courseStateOnStatusChange(
     ok: false,
     reason: position === 'past' ? STATUS_CHANGE_COMPLETED_OR_FAILED : STATUS_CHANGE_PAST_ONLY,
   };
+}
+
+export type CourseStatusRequest =
+  | { ok: true; state: CourseState; grade: Exclude<GradeChange, { kind: 'reject' }> }
+  | { ok: false; reason: string };
+
+/**
+ * 과목별 상태 · 성적 변경 요청 한 건의 결과 — 서버 서비스 · 회원 스토어 · 비회원 스토어가 이 판단을 같이 쓴다.
+ * 1. 상태: courseStateOnStatusChange. 수강 중인 학기 과목은 같은 상태('enrolled')로의 요청만 받는다.
+ * 2. 성적: gradeOnStatusChange 를 새 상태로 본다 (undefined = 그대로, null = 지움, 수강중이면 어느 성적이든 저장).
+ * 3. 정해진 계획에서 새 상태가 수강중이고 성적을 쓰면(넣기 · 지우기) 미이수 표시를 그 결과에 맞춘다 —
+ *    F · NP 면 true, 다른 성적이나 지움이면 없앤다. 성적을 건드리지 않는 요청은 표시를 그대로 둔다.
+ *    정하지 않은 계획은 지금처럼 표시를 쓰지 않는다(state.noCredit 은 늘 false).
+ * 어느 단계든 거절이면 ok: false 와 사용자용 사유 — 호출처는 아무것도 바꾸지 않는다.
+ */
+export function courseStatusRequest(
+  semester: SemesterRef,
+  current: CurrentSemester | null | undefined,
+  course: CourseStatusFields,
+  requestedStatus: CourseStatus,
+  requestedGrade: unknown
+): CourseStatusRequest {
+  const change = courseStateOnStatusChange(semester, current, course, requestedStatus);
+  if (!change.ok) return change;
+  const grade = gradeOnStatusChange(change.state.status, requestedGrade);
+  if (grade.kind === 'reject') return { ok: false, reason: grade.reason };
+  const decided = parseCurrentSemester(current) !== null;
+  if (decided && change.state.status === 'enrolled' && grade.kind !== 'keep') {
+    const noCredit = grade.kind === 'set' && statusForGrade(grade.grade) === 'failed';
+    return { ok: true, state: { status: 'enrolled', noCredit }, grade };
+  }
+  return { ok: true, state: change.state, grade };
 }
 
 // ============================================

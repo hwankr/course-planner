@@ -43,7 +43,7 @@ interface SemesterHandlers {
   /** 학기 삭제 — 5·6학년 학기만 */
   onDeleteSemester: (year: number, term: Term) => void;
   onClearSemester: (year: number, term: Term) => void;
-  /** 지난 학기 과목의 상태 · 성적 변경 (성적 null = 지움) */
+  /** 지난 학기 과목의 상태 · 성적, 수강 중인 학기 과목의 성적 변경 (성적 null = 지움) */
   onStatusChange: (courseId: string, status: CourseStatus, grade?: Grade | null) => void;
   /** 수강 중인 학기 — 정해진 계획에서만 (학기 표시 · 상태 칩 · 학년/학기 버튼의 점) */
   currentSemester?: CurrentSemester | null;

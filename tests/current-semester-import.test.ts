@@ -255,13 +255,14 @@ test('decided member plan: a past course with a grade now sends { status, grade 
   // 비회원 계획은 고르지 않은 계획, 회원 계획은 2학년 1학기로 정해짐
   const guest = guestPlan();
   guest.semesters[0].courses[0] = graded(guest.semesters[0].courses[0], 'B+'); // 지난 학기 이수 + 성적 → 이제 요청을 보낸다
-  guest.semesters[1].courses[0] = graded(guest.semesters[1].courses[0], 'A+'); // 수강 중인 학기: 보내지 않는다
+  guest.semesters[1].courses[0] = graded(guest.semesters[1].courses[0], 'A+'); // 수강 중인 학기: 수강중 그대로 성적만 보낸다
   const member = memberServer({ _id: 'p-member', currentSemester: NOW, semesters: [] });
   assert.equal((await runImport(member, guest)).result.ok, true);
   const base = '/api/plans/p-member';
   assert.deepEqual(member.calls.filter((c) => c.method === 'PATCH'), [
     { method: 'PATCH', path: `${base}/courses/status`, body: { year: 1, term: 'spring', courseId: 'custom-member', status: 'completed', grade: 'B+' } },
     { method: 'PATCH', path: `${base}/courses/status`, body: { year: 1, term: 'spring', courseId: 'c2', status: 'failed' } },
+    { method: 'PATCH', path: `${base}/courses/status`, body: { year: 2, term: 'spring', courseId: 'c4', status: 'enrolled', grade: 'A+' } },
   ]);
 
   // 비회원 값을 먼저 저장하는 경우: 미이수 + NP 는 성적과 함께, 상태와 맞지 않는 성적은 없는 것으로 본다
@@ -420,19 +421,35 @@ test('[6·7] undecided plan: a failed request that carries a grade (completed or
     assert.deepEqual(placed(server.plan), ['1-spring:custom-member=completed,c2=failed,c3=planned', '2-spring:c4=completed', '4-fall:c5=planned'], id);
   }
 
-  // [7] 수강중(성적 없음 · 상태와 맞지 않는 성적이 남음) — 성적 없이 보내고, 실패해도 이어 간다
-  for (const leftover of [undefined, 'A0'] as const) {
+  // [7] 수강중 + 성적 없음 — 성적 없이 보내고, 실패해도 이어 간다
+  {
     const guest = guestPlan();
-    const enrolled = { ...guest.semesters[1].courses[0], status: 'enrolled' as const };
-    guest.semesters[1].courses[0] = leftover ? graded(enrolled, leftover) : enrolled;
+    guest.semesters[1].courses[0] = { ...guest.semesters[1].courses[0], status: 'enrolled' as const };
     guest.semesters[0].courses[0] = graded(guest.semesters[0].courses[0], 'A+');
     const server = gradeServer({ _id: 'p-member', semesters: [] }, statusOf('c4'));
     const run = await runImport(server, guest);
-    const label = `enrolled, leftover grade ${leftover ?? 'none'}`;
-    assert.equal(run.result.ok, true, label);
-    assert.deepEqual(run.counts, { imported: 5, skipped: 0 }, label);
-    assert.deepEqual(statusBodies(server.calls).at(-1), { year: 2, term: 'spring', courseId: 'c4', status: 'enrolled' }, label);
-    assert.deepEqual(server.grades, { 'custom-member': 'A+' }, label);
+    assert.equal(run.result.ok, true);
+    assert.deepEqual(run.counts, { imported: 5, skipped: 0 });
+    assert.deepEqual(statusBodies(server.calls).at(-1), { year: 2, term: 'spring', courseId: 'c4', status: 'enrolled' });
+    assert.deepEqual(server.grades, { 'custom-member': 'A+' });
+  }
+  // 수강중 + 성적(비회원 화면에 보이는 성적) — 성적을 실어 보내고, 실패하면 [6] 처럼 멈췄다가 다시 가져오면 저장한다
+  {
+    const guest = guestPlan();
+    guest.semesters[1].courses[0] = graded({ ...guest.semesters[1].courses[0], status: 'enrolled' as const }, 'A0');
+    guest.semesters[0].courses[0] = graded(guest.semesters[0].courses[0], 'A+');
+    let broken = true;
+    const server = gradeServer({ _id: 'p-member', semesters: [] }, (call) => broken && statusOf('c4')(call));
+    const first = await runImport(server, guest);
+    assert.deepEqual(first.result, { ok: false, error: '가짜 실패' });
+    assert.deepEqual(first.counts, { imported: 4, skipped: 0 });
+    assert.deepEqual(statusBodies(server.calls).at(-1), { year: 2, term: 'spring', courseId: 'c4', status: 'enrolled', grade: 'A0' });
+    assert.deepEqual(server.grades, { 'custom-member': 'A+' });
+    broken = false;
+    const second = await runImport(server, guest, first.progress);
+    assert.equal(second.result.ok, true);
+    assert.deepEqual(server.grades, { 'custom-member': 'A+', c4: 'A0' });
+    assert.equal(addCalls(server.calls, 'c4').length, 1, 'c4 is added once');
   }
 });
 
@@ -660,4 +677,229 @@ test('import button (same window): a 503 on the graded status save keeps guest-p
   assert.deepEqual(toasts.at(-1), { type: 'success', message: '1개 과목을 가져왔어요.', duration: 10000 });
   assert.equal(local.getItem('guest-plans'), null, 'guest-plans is cleared');
   assert.equal(session.getItem(progressKey), null, 'the progress key is cleared');
+});
+
+// ── 수강 중인 학기 과목의 성적 (current-semester-grade T1) ──────────────────
+
+test('S4: a current-semester course with a grade the guest sees goes as { status: enrolled, grade }; a failure stops like any graded request', async () => {
+  // 비회원 계획(2학년 1학기로 정함)의 수강중 c4 + F → 회원 계획에도 수강 중인 학기를 먼저 저장하고, 수강중 그대로 성적만 보낸다
+  const guest = guestPlan(NOW);
+  guest.semesters[1].courses[0] = graded({ ...guest.semesters[1].courses[0], status: 'enrolled' as const }, 'F');
+  const server = gradeServer({ _id: 'p-member', semesters: [] });
+  assert.equal((await runImport(server, guest)).result.ok, true);
+  assert.deepEqual(statusBodies(server.calls).at(-1), { year: 2, term: 'spring', courseId: 'c4', status: 'enrolled', grade: 'F' });
+  assert.deepEqual(server.grades, { c4: 'F' });
+  assert.deepEqual(placed(server.plan).slice(1, 2), ['2-spring:c4=enrolled']);
+
+  // 실패하면 멈춘다 (비회원 원본이 성적의 유일한 사본)
+  const broken = gradeServer({ _id: 'p-member', semesters: [] }, statusOf('c4'));
+  const run = await runImport(broken, guest);
+  assert.deepEqual(run.result, { ok: false, error: '가짜 실패' });
+  assert.deepEqual(broken.grades, {});
+
+  // 성적 없는 수강중 과목은 지금처럼 요청이 없다 (서버가 학기 위치로 정한다)
+  const plain = guestPlan(NOW);
+  plain.semesters[1].courses[0] = { ...plain.semesters[1].courses[0], status: 'enrolled' as const };
+  const quiet = gradeServer({ _id: 'p-member', semesters: [] });
+  assert.equal((await runImport(quiet, plain)).result.ok, true);
+  assert.deepEqual(statusCalls(quiet.calls), ['c2=failed']);
+});
+
+test('S4: a guest enrolled course with a grade landing in a past member semester goes with the status its grade says; in a later semester nothing goes', async () => {
+  for (const [grade, status] of [['A+', 'completed'], ['F', 'failed'], ['NP', 'failed'], ['P', 'completed']] as const) {
+    const guest = guestPlan(NOW);
+    guest.semesters[1].courses[0] = graded({ ...guest.semesters[1].courses[0], status: 'enrolled' as const }, grade);
+    const later = gradeServer({ _id: 'p-member', currentSemester: { kind: 'semester', year: 3, term: 'spring' }, semesters: [] });
+    assert.equal((await runImport(later, guest)).result.ok, true, grade);
+    assert.deepEqual(statusBodies(later.calls).at(-1), { year: 2, term: 'spring', courseId: 'c4', status, grade }, grade);
+  }
+  const guest = guestPlan(NOW);
+  guest.semesters[1].courses[0] = graded({ ...guest.semesters[1].courses[0], status: 'enrolled' as const }, 'A+');
+  const earlier = gradeServer({ _id: 'p-member', currentSemester: { kind: 'semester', year: 1, term: 'fall' }, semesters: [] });
+  assert.equal((await runImport(earlier, guest)).result.ok, true);
+  assert.equal(statusBodies(earlier.calls).some((body) => (body as { courseId: string }).courseId === 'c4'), false);
+});
+
+// ── 옮기지 못한 성적 (current-semester-grade T1-fix1 B1) ─────────────────────
+// 회원 계획의 수강 중인 학기가 더 이르면, 그 뒤(예정 자리)에 놓인 과목의 보이던 성적은 보낼 수 없다 — 멈추지 않고 counts.gradesLeft 로 센다
+
+test('B1: grades that cannot move (the course lands after the member current semester) are counted in counts.gradesLeft; nothing else is counted and no request carries them', async () => {
+  const guest: GuestPlan = {
+    id: 'guest-plan',
+    currentSemester: NOW, // 비회원: 2학년 1학기
+    semesters: [
+      { year: 1, term: 'spring', courses: [
+        graded(guestCourse('p1', 'completed'), 'B+'), // 회원 지난 자리 → 성적이 간다
+        graded(guestCourse('p2', 'planned'), 'A0'), // 예정 + 가려진 성적 → 세지 않는다
+      ] },
+      { year: 1, term: 'fall', courses: [graded(guestCourse('n1', 'completed'), 'C+')] }, // 회원 지금 자리 → 수강중 + 성적이 간다
+      { year: 2, term: 'spring', courses: [
+        graded(guestCourse('e1', 'enrolled'), 'A+'), // 회원 뒤 자리 → 셈
+        guestCourse('e2', 'enrolled'), // 성적 없음 → 세지 않는다
+      ] },
+      { year: 4, term: 'fall', courses: [
+        graded(guestCourse('d1', 'completed'), 'A0'), // 이수 + 성적, 회원 뒤 자리 → 셈
+        graded(guestCourse('d2', 'failed', { noCredit: true }), 'F'), // 미이수 + 성적, 회원 뒤 자리 → 셈
+        graded(guestCourse('d3', 'planned'), 'B0'), // 예정 + 가려진 성적 → 세지 않는다
+      ] },
+    ],
+  };
+  const member = gradeServer({ _id: 'p-member', currentSemester: { kind: 'semester', year: 1, term: 'fall' }, semesters: [] });
+  const run = await runImport(member, guest);
+  assert.equal(run.result.ok, true);
+  assert.deepEqual(run.counts, { imported: 8, skipped: 0, gradesLeft: 3 });
+  assert.deepEqual(statusBodies(member.calls), [
+    { year: 1, term: 'spring', courseId: 'p1', status: 'completed', grade: 'B+' },
+    { year: 1, term: 'fall', courseId: 'n1', status: 'enrolled', grade: 'C+' },
+  ], 'no request for the later courses');
+  assert.deepEqual(member.grades, { p1: 'B+', n1: 'C+' });
+
+  // 정하지 않은 회원 계획(비회원도 정하지 않음): 지금처럼 비회원 상태로 보내고 세지 않는다
+  const undecided = { ...guest, currentSemester: undefined };
+  const free = gradeServer({ _id: 'p-member', semesters: [] });
+  const freeRun = await runImport(free, undecided);
+  assert.equal(freeRun.result.ok, true);
+  assert.deepEqual(freeRun.counts, { imported: 8, skipped: 0 });
+  assert.deepEqual(free.grades, { p1: 'B+', n1: 'C+', e1: 'A+', d1: 'A0', d2: 'F' });
+
+  // 회원 계획이 같은 학기로 정해져 있으면 모두 가고 세지 않는다
+  const same = gradeServer({ _id: 'p-member', currentSemester: NOW, semesters: [] });
+  const sameRun = await runImport(same, { ...guest, semesters: guest.semesters.slice(0, 3) });
+  assert.equal(sameRun.result.ok, true);
+  assert.deepEqual(sameRun.counts, { imported: 5, skipped: 0 });
+  assert.deepEqual(same.grades, { p1: 'B+', n1: 'C+', e1: 'A+' });
+});
+
+type TreeNode = { props?: Record<string, unknown> } | null | undefined;
+/** 그린 트리(그리지 않은 컴포넌트 요소 포함)에서 props 가 pred 에 맞는 첫 요소의 props */
+function findProps(node: unknown, pred: (props: Record<string, unknown>) => boolean): Record<string, unknown> | undefined {
+  if (!node || typeof node !== 'object') return undefined;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findProps(child, pred);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  const props = (node as TreeNode)?.props;
+  if (!props) return undefined;
+  if (pred(props)) return props;
+  return findProps(props.children, pred);
+}
+
+test('B1 import button: a grade that cannot move keeps guest-plans and the progress, the dialog stays open with the notice; pressing again adds nothing; 삭제 clears both', async (t) => {
+  const saved = {
+    localStorage: Object.getOwnPropertyDescriptor(globalThis, 'localStorage'),
+    sessionStorage: Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage'),
+    window: Object.getOwnPropertyDescriptor(globalThis, 'window'),
+    fetch: Object.getOwnPropertyDescriptor(globalThis, 'fetch'),
+  };
+  t.after(() => {
+    for (const [key, descriptor] of Object.entries(saved)) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  });
+  const local = memoryStorage();
+  const session = memoryStorage();
+  for (const [key, value] of Object.entries({ localStorage: local, sessionStorage: session, window: { localStorage: local, sessionStorage: session } })) {
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+  }
+
+  // 회원 계획 대역: 수강 중인 학기 2학년 1학기, 빈 계획. 3학년 1학기에 넣은 과목은 예정이 된다
+  type Entry = { course: { _id: string }; status: Status };
+  const member: { _id: string; currentSemester: CurrentSemester; semesters: Array<{ year: number; term: Term; courses: Entry[] }> } = {
+    _id: 'p-member', currentSemester: NOW, semesters: [],
+  };
+  const calls: string[] = [];
+  const copy = () => JSON.parse(JSON.stringify(member));
+  Object.defineProperty(globalThis, 'fetch', {
+    configurable: true,
+    writable: true,
+    value: async (url: string, options: { method?: string; body?: string } = {}) => {
+      const method = options.method ?? 'GET';
+      const body = options.body ? JSON.parse(options.body) : undefined;
+      calls.push(`${method} ${url}`);
+      if (method === 'GET' && url === '/api/plans') return Response.json({ success: true, data: copy() });
+      if (url.endsWith('/semesters')) member.semesters.push({ year: body.year, term: body.term, courses: [] });
+      else if (url.endsWith('/courses') && method === 'POST') {
+        member.semesters.find((s) => s.year === body.year && s.term === body.term)!.courses.push({ course: { _id: body.courseId }, status: 'planned' });
+      } else assert.fail(`unexpected request ${method} ${url}`);
+      return Response.json({ success: true, data: copy() });
+    },
+  });
+
+  const cache = new Map<string, Exports>();
+  const guestPlanStore = freshModule('src/stores/guestPlanStore.ts', {}, cache).useGuestPlanStore as {
+    getState: () => { plan: GuestPlan | null };
+    setState: (state: object) => void;
+  };
+  // 비회원: 수강 중인 학기 3학년 1학기, 그 학기의 수강중 과목에 A+
+  const guest: GuestPlan = {
+    id: 'guest-plan',
+    currentSemester: { kind: 'semester', year: 3, term: 'spring' },
+    semesters: [{ year: 3, term: 'spring', courses: [{ ...guestCourse('c1', 'enrolled'), grade: 'A+' }] }],
+  };
+  guestPlanStore.setState({ plan: JSON.parse(JSON.stringify(guest)), _hasHydrated: true });
+
+  const hooks = fakeHooks();
+  const toasts: Array<{ type: string; message: string; duration?: number }> = [];
+  const { GuestPlanImportPrompt } = freshModule(PROMPT_FILE, {
+    react: hooks.react,
+    'next-auth/react': { useSession: () => ({ data: { user: { id: 'member-1', onboardingCompleted: true } }, status: 'authenticated' }) },
+    '@tanstack/react-query': {
+      useQuery: () => ({ data: copy() }),
+      useQueryClient: () => ({ setQueryData() {}, invalidateQueries: async () => undefined }),
+    },
+    '@/stores/guestPlanStore': { useGuestPlanStore: (select: (state: unknown) => unknown) => select(guestPlanStore.getState()) },
+    '@/stores/toastStore': { useToastStore: { getState: () => ({ addToast: (toast: { type: string; message: string }) => void toasts.push(toast) }) } },
+  }, cache) as { GuestPlanImportPrompt: () => unknown };
+
+  const progressKey = 'guest-import-progress:member-1:guest-plan';
+  const storedGrade = () => {
+    const raw = local.getItem('guest-plans');
+    return raw === null ? null : (JSON.parse(raw).state.plan?.semesters[0]?.courses[0]?.grade ?? 'plan cleared');
+  };
+  const message = '1개 과목을 가져왔어요. 수강 중인 학기 뒤에 있는 과목의 성적 1개는 옮기지 못해 비회원 원본을 남겨 뒀어요.';
+  assert.equal(storedGrade(), 'A+');
+  assert.equal(hooks.render(GuestPlanImportPrompt), null, 'closed until the effect reads sessionStorage');
+  const press = async () => {
+    const click = importButton(hooks.render(GuestPlanImportPrompt));
+    assert.equal(typeof click, 'function', 'the dialog shows the import button');
+    await click!();
+  };
+  const shown = () => {
+    const tree = hooks.render(GuestPlanImportPrompt);
+    assert.ok(tree, 'the dialog is still open');
+    const notice = findProps(tree, (p) => p.role === 'alert');
+    const button = findProps(tree, (p) => p.children === '가져오기');
+    return { tone: notice?.tone, id: notice?.id, text: notice?.children, describedBy: button?.['aria-describedby'] };
+  };
+
+  // 1) 가져오기: 과목은 들어가고(예정), 상태 · 성적 요청은 없다. 원본 · 진행 기록 · 창이 남고 같은 문구의 안내 · 알림
+  await press();
+  assert.deepEqual(member.semesters.flatMap((s) => s.courses.map((c) => [s.year, s.term, c.course._id, c.status])), [[3, 'spring', 'c1', 'planned']]);
+  assert.equal(calls.filter((c) => c.endsWith('/courses/status')).length, 0);
+  assert.deepEqual(toasts.at(-1), { type: 'warning', message, duration: 10000 });
+  assert.equal(storedGrade(), 'A+', 'guest-plans keeps the grade');
+  assert.deepEqual(JSON.parse(session.getItem(progressKey) ?? 'null'), { planId: 'p-member', customIds: {} }, 'the progress key stays');
+  assert.deepEqual(shown(), { tone: 'neutral', id: 'guest-import-notice', text: message, describedBy: 'guest-import-notice' });
+
+  // 2) 다시 가져오기: 과목을 다시 넣지 않고 같은 안내
+  const addsBefore = calls.filter((c) => c === 'POST /api/plans/p-member/courses').length;
+  await press();
+  assert.equal(calls.filter((c) => c === 'POST /api/plans/p-member/courses').length, addsBefore, 'no course is added twice');
+  assert.equal(addsBefore, 1);
+  assert.deepEqual(toasts.at(-1), { type: 'warning', message, duration: 10000 });
+  assert.equal(toasts.length, 2);
+  assert.equal(storedGrade(), 'A+');
+  assert.deepEqual(shown(), { tone: 'neutral', id: 'guest-import-notice', text: message, describedBy: 'guest-import-notice' });
+
+  // 3) 삭제: 원본과 진행 기록을 지우고 창을 닫는다
+  const remove = findProps(hooks.render(GuestPlanImportPrompt), (p) => p.children === '삭제');
+  assert.equal(typeof remove?.onClick, 'function');
+  (remove!.onClick as () => void)();
+  assert.equal(local.getItem('guest-plans'), null, 'guest-plans is cleared');
+  assert.equal(session.getItem(progressKey), null, 'the progress key is cleared');
+  assert.equal(hooks.render(GuestPlanImportPrompt), null, 'the dialog is closed');
 });

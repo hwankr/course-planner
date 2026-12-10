@@ -82,9 +82,11 @@ test('CourseCard: past course in a decided plan gets the status chip (이수 · 
   assert.match(card({ variant: 'row', statusEditable: true, status: 'completed' }), />이수</);
 });
 
-test('CourseCard: no chip for current/future, undecided, floating overlay or export — glyph only', () => {
+test('CourseCard: no chip for future, undecided, floating overlay or export — glyph only', () => {
   const cases = [
-    card({ variant: 'block', statusEditable: true, status: 'enrolled' }),
+    // 수강중 과목: 정하지 않은 계획(statusEditable 없음) · 떠 있는 끌기 그림은 글리프만 (정한 계획의 수강중 과목은 칩 — grade-gpa-ui)
+    card({ variant: 'block', statusEditable: false, status: 'enrolled' }),
+    card({ variant: 'block', statusEditable: true, status: 'enrolled', floating: true }),
     card({ variant: 'row', statusEditable: true, status: 'planned' }),
     card({ variant: 'block', statusEditable: false, status: 'failed' }),
     card({ variant: 'row', statusEditable: false, status: 'completed' }),

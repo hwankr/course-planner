@@ -2,7 +2,8 @@
  * 성적 규칙 — 과목 성적(A+ … F, P · NP)을 읽고 쓰고 평점을 계산하는 공용 순수 함수
  *
  * 성적은 과목의 status 와 따로 저장된다. 과목을 옮기거나 수강 중인 학기를 바꿔도 저장된 성적은 지우지 않고,
- * 상태와 맞지 않는 동안에는 읽는 쪽(effectiveGrade)이 가린다. 평점은 저장하지 않고 계획에서 계산한다.
+ * 상태와 맞지 않는 동안에는 읽는 쪽(effectiveGrade)이 가린다. 수강중 과목은 상태가 그대로인 채 성적을 넣을 수 있어
+ * 어느 성적이든 읽는다. 평점은 저장하지 않고 계획에서 계산한다.
  *
  * 서버 서비스 · 회원 스토어 · 비회원 스토어 · 화면이 같은 함수를 부른다.
  * 순수 함수만 포함 (HTTP · Mongoose · React · Zustand 의존 없음). API 분리 시 백엔드와 프론트 양쪽에서 공유(복사)한다.
@@ -66,12 +67,15 @@ export function statusForGrade(grade: Grade): 'completed' | 'failed' {
 // ============================================
 
 /**
- * 읽기 규칙 — 화면과 평점이 쓰는 성적. 저장된 값이 올바른 성적이고 과목의 status 와 맞을 때만 그 성적이다
- * (이수 + 통과 성적, 미이수 + F · NP). 예정 · 수강중 과목, 상태와 맞지 않는 성적, 낡은 문자열은 null.
+ * 읽기 규칙 — 화면과 평점이 쓰는 성적. 저장된 값이 올바른 성적일 때
+ * - 수강중: 그 성적 (A+ … F, P · NP 어느 것이든 — 상태는 수강중 그대로 성적만 넣는다)
+ * - 이수 · 미이수: 성적이 뜻하는 이수 여부가 status 와 같을 때만 (이수 + 통과 성적, 미이수 + F · NP)
+ * 예정 과목, 상태와 맞지 않는 성적, 낡은 문자열은 null.
  */
 export function effectiveGrade(course: { status: string; grade?: unknown }): Grade | null {
   const grade = parseGrade(course.grade);
-  return grade && statusForGrade(grade) === course.status ? grade : null;
+  if (!grade) return null;
+  return course.status === 'enrolled' || statusForGrade(grade) === course.status ? grade : null;
 }
 
 /** 상태 변경 요청에 실린 성적의 처리 */
@@ -85,7 +89,8 @@ export type GradeChange =
  * 쓰기 규칙 — 상태 변경 요청에 실린 성적을 어떻게 저장할지. nextStatus = 상태 규칙이 정한 새 status.
  * - undefined: 저장된 성적을 그대로 둔다 (새 상태와 맞지 않아도 지우지 않는다 — 읽는 쪽이 가린다)
  * - null: 지운다
- * - 성적 값: 새 상태와 맞을 때만 저장, 아니면 거절(사용자용 사유)
+ * - 성적 값: 새 상태가 수강중이면 어느 성적이든 저장한다. 이수 · 미이수는 그 상태와 맞는 성적만 저장하고,
+ *   예정이나 맞지 않는 성적은 거절(사용자용 사유)
  * - 그 밖의 값: 거절
  */
 export function gradeOnStatusChange(nextStatus: string, requested: unknown): GradeChange {
@@ -93,7 +98,9 @@ export function gradeOnStatusChange(nextStatus: string, requested: unknown): Gra
   if (requested === null) return { kind: 'clear' };
   const grade = parseGrade(requested);
   if (!grade) return { kind: 'reject', reason: GRADE_INVALID };
-  if (statusForGrade(grade) !== nextStatus) return { kind: 'reject', reason: GRADE_STATUS_MISMATCH };
+  if (nextStatus !== 'enrolled' && statusForGrade(grade) !== nextStatus) {
+    return { kind: 'reject', reason: GRADE_STATUS_MISMATCH };
+  }
   return { kind: 'set', grade };
 }
 
@@ -150,7 +157,7 @@ function isCountableCredits(credits: unknown): credits is number {
 }
 
 /**
- * 학점 가중 평점. effectiveGrade 가 A+–F 인 과목만 센다 — F 는 0점으로 넣고 그 학점을 분모에 넣는다.
+ * 학점 가중 평점. effectiveGrade 가 A+–F 인 과목만 센다(수강중 과목에 넣은 성적도) — F 는 0점으로 넣고 그 학점을 분모에 넣는다.
  * P · NP, 성적 없는 과목, 상태와 맞지 않는 성적, 학점이 유한한 양의 숫자가 아닌 과목은 뺀다.
  * 점수는 반점 정수(A+ = 9 … F = 0), 학점은 1000배 한 정수로 더하고 한 번만 나눠 소수 셋째 자리에서 반올림한다(5 는 올림) —
  * 소수 누적 오차가 반올림 경계를 흔들지 않는다. 돌려주는 credits 는 원래 단위다.
