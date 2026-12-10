@@ -320,9 +320,6 @@ export default function ContactPage() {
               <h2 id="mail-title" className={PANEL_TITLE}>
                 이메일로 보내기
               </h2>
-              <p className="m-0 text-[13px] leading-[18px] text-ink-2 md:text-[14px] md:leading-5">
-                첨부 파일이 있거나 길게 설명해야 할 때는 이메일이 편해요.
-              </p>
               <p className="m-0 text-[14px] leading-5 font-semibold break-all text-ink">{EMAIL}</p>
             </div>
             <Button
