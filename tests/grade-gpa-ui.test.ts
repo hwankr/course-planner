@@ -199,13 +199,15 @@ test('CourseCard: 성적이 없으면 칩 마크업이 전과 같다 (상태와 
   }
 });
 
-test('CourseCard: 성적이 있으면 칩 글자가 성적(글리프 대신), 이름 끝에 성적 — 이수는 중립, 미이수는 미이수 채움 · 미이수 글자 없음', () => {
+test('CourseCard: 성적이 있으면 칩 글자가 성적(글리프 대신), 이름 끝에 성적 — 이수는 흰 면 · 테두리, 미이수는 미이수 채움 · 미이수 글자 없음', () => {
   for (const variant of ['block', 'row'] as const) {
     const aplus = chip(card('completed', 'A+', { variant }))!;
     assert.match(aplus, /aria-label="통계학\(1\) 상태, 이수, 성적 A\+"/);
     assert.match(aplus, />A\+<svg[^>]*lucide-chevron-down/);
     assert.doesNotMatch(aplus, /M3\.5 8\.5l3 3 6-7/); // ✓ 글리프 없음
-    assert.match(aplus, /text-ink-2/);
+    // 성적이 있는 이수 칩은 늘 흰 면 + 테두리 + Ink 글자 (성적 없는 칩의 흐린 글자가 아니다)
+    assert.match(aplus, /border-line-strong bg-surface text-ink /);
+    assert.doesNotMatch(aplus, /text-ink-2|border-transparent|bg-transparent/);
     assert.doesNotMatch(aplus, /negative/);
     for (const grade of ['F', 'NP'] as const) {
       const failed = chip(card('failed', grade, { variant }))!;

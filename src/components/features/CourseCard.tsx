@@ -98,6 +98,7 @@ export function courseCardText(
  * 과목 블록 / 과목 행.
  * 블록을 눌러도 상태는 바뀌지 않는다. 지난 학기 과목만 상태 칩(statusEditable)으로 이수 ↔ 미이수와 성적을 고른다.
  * 빼기(✕)는 마우스를 올리거나 포커스했을 때 보이고, 마우스가 없는 기기에서는 늘 보인다.
+ * 블록에서는 둘째 줄의 상태 칩 왼쪽에 나란히 놓는다.
  * 이름은 한 줄에서 …으로 줄이고, 전체 이름과 이수구분 · 코드 · 학점 · 상태는 말풍선으로 보인다
  * (마우스를 올려 두면 · 키보드 포커스 · 터치 길게 누르기 — 길게 누르기는 끌기를 켜는 SemesterColumn 이 showTooltip 으로 알려 준다).
  * 끌기가 진행 중인 동안에는 SemesterColumn 이 tooltipDisabled 로 다른 과목의 말풍선을 끈다.
@@ -145,11 +146,13 @@ export function CourseCard({
       className={cn(
         'inline-flex shrink-0 items-center justify-center text-ink-2 hover:text-negative-strong',
         kind === 'block'
-          ? 'absolute top-1 right-1 h-6 w-6 rounded-[6px] border border-line bg-surface opacity-0 group-hover/course:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100'
+          ? // 블록: 둘째 줄에서 상태 칩(또는 글리프) 바로 왼쪽, 칩과 같은 높이(18px) · 6px 간격.
+            // 자리를 차지하지 않고 떠서 칩은 움직이지 않는다 — 좁은 블록에서는 이수구분 · 학점 끝을 잠깐 덮는다
+            'absolute top-1/2 right-full mr-1.5 h-[18px] w-[18px] -translate-y-1/2 rounded-[6px] border border-line bg-surface opacity-0 group-hover/course:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100'
           : 'w-11 rounded-r-[9px] hover:bg-fill'
       )}
     >
-      <X aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.25} />
+      <X aria-hidden="true" className={kind === 'block' ? 'h-3 w-3' : 'h-3.5 w-3.5'} strokeWidth={2.25} />
     </button>
   );
 
@@ -179,7 +182,6 @@ export function CourseCard({
           className={cn(
             'text-[13px] leading-4 font-semibold tracking-[-0.03em]',
             exporting ? '[overflow-wrap:anywhere]' : 'truncate',
-            showRemove && '[@media(hover:none)]:pr-6',
             look.name
           )}
         >
@@ -192,7 +194,11 @@ export function CourseCard({
             {codeCaption}
             <span className="truncate">· {course.credits}</span>
           </span>
-          {statusMenu || <StatusGlyph status={status} className={cn('h-3 w-3', look.status)} />}
+          {/* 빼기 + 상태: 한 줄에 나란히. 빼기가 늘 보이는 기기(마우스 없음)에서는 그 자리(18 + 6)를 비워 둔다 */}
+          <span className={cn('relative inline-flex shrink-0 items-center', showRemove && '[@media(hover:none)]:ml-6')}>
+            {removeButton}
+            {statusMenu || <StatusGlyph status={status} className={cn('h-3 w-3', look.status)} />}
+          </span>
         </span>
       </>
     );
@@ -215,7 +221,6 @@ export function CourseCard({
         >
           {body}
         </div>
-        {removeButton}
         {tooltip}
       </div>
     );

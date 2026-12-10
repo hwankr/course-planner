@@ -102,9 +102,10 @@ const FAILED_LABEL = 'hidden @min-[131px]/meta:inline';
 /**
  * 블록의 성적 칩(A+ ▾ · F ▾): 글리프 칩(✓ ▾ · ✕ ▾, 31px)보다 넓어지지 않게 여백과 간격을 줄인다 — 1024 폭 둘째 줄에 여유가 없다.
  * 가장 넓은 성적 글자 C0 14.8px(11px 굵게) + 테두리 2 + 왼쪽 3 + 간격 1.5 + ▾ 8 + 오른쪽 1.5 = 30.8 ≤ 31.
+ * 둘째 줄에 여유가 있는 폭('미이수' 글자가 보이는 폭)에서는 알약 안 여백을 넉넉히 준다 (C0 36.8px).
  */
-const GRADE_BLOCK_PILL = 'h-[18px] gap-[1.5px] text-[11px]';
-const GRADE_BLOCK_PADDING = 'pr-[1.5px] pl-[3px]';
+const GRADE_BLOCK_PILL = 'h-[18px] gap-[1.5px] text-[11px] @min-[131px]/meta:gap-0.5';
+const GRADE_BLOCK_PADDING = 'pr-[1.5px] pl-[3px] @min-[131px]/meta:pr-1 @min-[131px]/meta:pl-1.5';
 
 /** 화면에 하나만 연다 — 새로 여는 메뉴가 열려 있던 메뉴를 닫는다 */
 let closeOpenMenu: (() => void) | null = null;
@@ -254,14 +255,17 @@ export function CourseStatusMenu({ courseName, status, grade, onSelect, variant 
           row ? 'pr-2.5 pl-[9px]' : grade ? GRADE_BLOCK_PADDING : 'pr-[3px] pl-1 @min-[131px]/meta:pr-1.5 @min-[131px]/meta:pl-[5px]'
         )
       : cn(
-          'border-transparent text-ink-2',
+          // 성적이 있는 이수 칩: 늘 흰 면 + 테두리 + Ink 글자 — 블록의 채움 면 위에서 성적이 따로 읽힌다
+          grade ? 'border-line-strong bg-surface text-ink' : 'border-transparent text-ink-2',
           row ? 'px-2' : grade ? GRADE_BLOCK_PADDING : 'pr-[3px] pl-1',
-          open ? 'border-line-strong bg-surface text-ink' : 'bg-transparent'
+          grade ? open && 'border-control' : open ? 'border-line-strong bg-surface text-ink' : 'bg-transparent'
         )
   );
   const hover = failed
     ? 'hover:brightness-[.95]'
-    : 'hover:border-line-strong hover:bg-surface hover:text-ink';
+    : grade
+      ? 'hover:border-control'
+      : 'hover:border-line-strong hover:bg-surface hover:text-ink';
 
   // 성적이 있으면 글리프(와 '미이수' 글자) 자리에 성적 글자 — 색은 지금 상태의 칩 그대로다
   const content = (
@@ -324,7 +328,11 @@ export function CourseStatusMenu({ courseName, status, grade, onSelect, variant 
           <span
             className={cn(
               pill,
-              failed ? 'group-hover/status:brightness-[.95]' : 'group-hover/status:border-line-strong group-hover/status:bg-surface group-hover/status:text-ink',
+              failed
+                ? 'group-hover/status:brightness-[.95]'
+                : grade
+                  ? 'group-hover/status:border-control'
+                  : 'group-hover/status:border-line-strong group-hover/status:bg-surface group-hover/status:text-ink',
               'group-focus-visible/status:outline-2 group-focus-visible/status:outline-offset-2 group-focus-visible/status:outline-solid group-focus-visible/status:outline-accent'
             )}
           >
