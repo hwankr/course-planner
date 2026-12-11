@@ -33,6 +33,7 @@ import { DEFAULT_CURRICULUM_YEAR, MAX_COURSES_PER_SEMESTER } from '@/lib/constan
 import { courseStateOnAdd, guessCurrentSemester, parseCurrentSemester } from '@/lib/currentSemester';
 import { gradeField } from '@/lib/grades';
 import type { Grade } from '@/lib/grades';
+import { saveFailureMessage } from '@/lib/saveFailure';
 import type { ApiResponse, CurrentSemester, Term, ICourse, RequirementCategory } from '@/types';
 import { useToastStore } from '@/stores/toastStore';
 import { useGuestGraduationStore } from '@/stores/guestGraduationStore';
@@ -256,7 +257,7 @@ export default function PlannerPage() {
         return true;
       } catch (error) {
         useToastStore.getState().addToast({
-          message: error instanceof Error ? `저장되지 않음: ${error.message}` : '수강 중인 학기가 저장되지 않았어요. 다시 시도해주세요.',
+          message: saveFailureMessage(error, '수강 중인 학기가 저장되지 않았어요. 다시 시도해주세요.'),
           type: 'warning',
           duration: 5000,
         });
@@ -856,7 +857,7 @@ export default function PlannerPage() {
             }
             showAddCourseToast(optimisticCourse, destInfo.year, destInfo.term, draggableId);
           } catch (error) {
-            useToastStore.getState().addToast({ message: error instanceof Error ? `저장되지 않음: ${error.message}` : '과목이 저장되지 않았어요. 다시 시도해주세요.', type: 'warning', duration: 5000 });
+            useToastStore.getState().addToast({ message: saveFailureMessage(error, '과목이 저장되지 않았어요. 다시 시도해주세요.'), type: 'warning', duration: 5000 });
             // Rollback: 그 학기에 아직 있는 과목만 빼고(이미 되돌린 과목은 그대로), 이 추가가 만든 학기는 비었으면 없앤다
             revertAddCourse(destInfo.year, destInfo.term, draggableId, createdSemester);
             Sentry.captureException(error);
@@ -1119,7 +1120,7 @@ export default function PlannerPage() {
         }
         showAddCourseToast(optimisticCourse, year, term, courseId);
       } catch (error) {
-        useToastStore.getState().addToast({ message: error instanceof Error ? `저장되지 않음: ${error.message}` : '과목이 저장되지 않았어요. 다시 시도해주세요.', type: 'warning', duration: 5000 });
+        useToastStore.getState().addToast({ message: saveFailureMessage(error, '과목이 저장되지 않았어요. 다시 시도해주세요.'), type: 'warning', duration: 5000 });
         // Rollback: 그 학기에 아직 있는 과목만 빼고(이미 되돌린 과목은 그대로), 이 추가가 만든 학기는 비었으면 없앤다
         revertAddCourse(year, term, courseId, createdSemester);
         Sentry.captureException(error);
@@ -1159,7 +1160,7 @@ export default function PlannerPage() {
         // 화면은 훅이 요청 전 상태(와 성적)로 되돌린다
         Sentry.captureException(error);
         useToastStore.getState().addToast({
-          message: error instanceof Error ? `저장되지 않음: ${error.message}` : '과목 상태가 저장되지 않았어요. 다시 시도해주세요.',
+          message: saveFailureMessage(error, '과목 상태가 저장되지 않았어요. 다시 시도해주세요.'),
           type: 'warning',
           duration: 5000,
         });

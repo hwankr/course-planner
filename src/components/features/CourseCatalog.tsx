@@ -20,6 +20,7 @@ import type { Semester, ICourse, RequirementCategory } from '@/types';
 import { DEFAULT_CURRICULUM_YEAR, MAX_COURSES_PER_SEMESTER } from '@/lib/constants';
 import { COURSE_BLOCK_CATEGORIES, COURSE_BLOCK_CREDITS, courseBlockCode, courseBlockName } from '@/lib/courseBlock';
 import { GRADUATION_CATEGORY_LABELS, isMajorCategory } from '@/lib/graduationDelta';
+import { saveFailureMessage } from '@/lib/saveFailure';
 import { cn } from '@/lib/utils';
 
 /** 과목 리스트 보기: 교육과정 과목 목록 / 이수구분과 학점만 고르는 기본 블록 */
@@ -416,10 +417,8 @@ export function CourseCatalog({ planCourseIds, onClickAdd, onRemove, focusedSeme
       // 과목에는 학과를 넣지 않는다 — 전공 블록이 어느 전공의 학점인지는 계획 항목의 departmentId 로 정한다
       onClickAdd(String(course._id), { ...block, departmentId: isMajorCategory(category) ? activeDepartment : undefined });
     } catch (error) {
-      // 서버에 닿지 못하면 fetch 가 영문 TypeError 를 던진다 — 그 문구 대신 할 일을 알린다
-      const reason = error instanceof TypeError ? '네트워크 연결을 확인해주세요.' : error instanceof Error ? error.message : null;
       addToast({
-        message: reason ? `저장되지 않음: ${reason}` : '과목이 저장되지 않았어요. 다시 시도해주세요.',
+        message: saveFailureMessage(error, '과목이 저장되지 않았어요. 다시 시도해주세요.'),
         type: 'warning',
         duration: 5000,
       });
