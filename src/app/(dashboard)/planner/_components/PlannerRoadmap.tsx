@@ -199,10 +199,11 @@ export const PlannerRoadmap = forwardRef<HTMLElement, PlannerRoadmapProps>(funct
         })}
       </div>
 
-      {/* 범례: 이수구분 색 · 상태 표시.
+      {/* 범례: 이수구분 색 · 상태 표시. 학년 열 바로 아래에 둔다 — 아래 끝에 붙이면(mt-auto) 옆 과목 리스트가 더 길 때
+          그 높이(보기 전환 · 검색 결과 수)에 따라 범례가 오르내린다.
           내보내기 캡처(html-to-image)는 계산된 폭을 그대로 옮겨 그리므로, 항목 폭에 꼭 맞춘 목록은 결과물에서 마지막 항목이
           다음 줄로 밀려 아래 목록과 겹친다. 캡처 중에는 목록 안에서 줄을 바꾸지 않는다(캡처 폭 ≥768 에서 한 줄에 들어간다). */}
-      <div className="mt-auto flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line pt-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-line pt-3.5">
         <ul
           aria-label="이수구분 색"
           className={cn('m-0 flex list-none gap-x-3.5 gap-y-1.5 p-0', isExporting ? 'flex-nowrap' : 'flex-wrap')}
