@@ -74,6 +74,7 @@ async function fetchCourses(filter?: ExtendedCourseFilter): Promise<ICourse[]> {
 
 /**
  * Fetch multiple courses with optional filters
+ * (enabled 가 false 면 조회하지 않는다 — 기본은 조회)
  *
  * @example
  * const { data: courses, isLoading, error } = useCourses({
@@ -82,7 +83,7 @@ async function fetchCourses(filter?: ExtendedCourseFilter): Promise<ICourse[]> {
  *   category: 'major_required'
  * });
  */
-export function useCourses(filter?: ExtendedCourseFilter) {
+export function useCourses(filter?: ExtendedCourseFilter, { enabled = true }: { enabled?: boolean } = {}) {
   const isGuest = useGuestStore((s) => s.isGuest);
   const guestDepartmentId = useGuestProfileStore((s) => s.departmentId);
   const guestCustomCourses = useGuestCourseStore((s) => s.customCourses);
@@ -97,6 +98,7 @@ export function useCourses(filter?: ExtendedCourseFilter) {
   const apiResult = useQuery({
     queryKey: filter?.common ? ['courses', 'common', effectiveFilter] : ['courses', effectiveFilter],
     queryFn: () => fetchCourses(effectiveFilter),
+    enabled,
     staleTime: 5 * 60 * 1000, // 5 minutes - course catalog is relatively static
     refetchOnWindowFocus: false,
   });

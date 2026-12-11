@@ -29,7 +29,7 @@ import { CurrentSemesterPicker, createCurrentSemesterPickQueue, currentSemesterC
 import { CurrentSemesterBanner } from '@/components/features/CurrentSemesterBanner';
 import { Button } from '@/components/ui';
 import { cn } from '@/lib/utils';
-import { DEFAULT_CURRICULUM_YEAR } from '@/lib/constants';
+import { DEFAULT_CURRICULUM_YEAR, MAX_COURSES_PER_SEMESTER } from '@/lib/constants';
 import { courseStateOnAdd, guessCurrentSemester, parseCurrentSemester } from '@/lib/currentSemester';
 import { gradeField } from '@/lib/grades';
 import type { Grade } from '@/lib/grades';
@@ -1331,12 +1331,18 @@ export default function PlannerPage() {
     </Button>
   );
 
+  // 고른 학기가 가득 찼는가 — 학기당 과목 수 제한은 서버(회원 계획)에만 있다
+  const isFocusedSemesterFull =
+    !isGuest &&
+    (activePlan?.semesters.find((s) => sameSlot(s, focusedSemester))?.courses.length ?? 0) >= MAX_COURSES_PER_SEMESTER;
+
   const renderCatalog = (headerAction?: React.ReactNode, className?: string) => (
     <CourseCatalog
       planCourseIds={planCourseIds}
       onClickAdd={handleClickAdd}
       onRemove={handleRemoveFromPlan}
       focusedSemester={focusedSemester}
+      isFocusedSemesterFull={isFocusedSemesterFull}
       isAddingCourse={addCourseMutation.isPending}
       headerAction={headerAction}
       className={className}

@@ -6,7 +6,7 @@
 
 import { connectDB } from '@/lib/db/mongoose';
 import type { ClientSession } from 'mongoose';
-import { DEFAULT_CURRICULUM_YEAR } from '@/lib/constants';
+import { DEFAULT_CURRICULUM_YEAR, MAX_COURSES_PER_SEMESTER } from '@/lib/constants';
 import { Plan, Course, DepartmentCurriculum, User } from '@/models';
 import type { IPlanDocument } from '@/models';
 import type {
@@ -355,8 +355,8 @@ async function addCourseToSemester(
     }
 
     // 학기당 과목 수 제한 (최대 10개)
-    if (semester.courses.length >= 10) {
-      throw new PlanInputError('한 학기에 최대 10개 과목까지 추가할 수 있어요.');
+    if (semester.courses.length >= MAX_COURSES_PER_SEMESTER) {
+      throw new PlanInputError(`한 학기에 최대 ${MAX_COURSES_PER_SEMESTER}개 과목까지 추가할 수 있어요.`);
     }
 
     const resolvedCategory = await resolveCourseCategory(
@@ -637,10 +637,10 @@ async function moveCourse(
     }
 
     // 대상 학기 과목 수 제한 확인
-    if (destSemester.courses.length >= 10) {
+    if (destSemester.courses.length >= MAX_COURSES_PER_SEMESTER) {
       // 롤백: 과목을 소스로 되돌림
       sourceSemester.courses.splice(courseIndex, 0, courseEntry);
-      throw new PlanInputError('한 학기에 최대 10개 과목까지 추가할 수 있어요.');
+      throw new PlanInputError(`한 학기에 최대 ${MAX_COURSES_PER_SEMESTER}개 과목까지 추가할 수 있어요.`);
     }
 
     destSemester.courses.push(courseEntry);

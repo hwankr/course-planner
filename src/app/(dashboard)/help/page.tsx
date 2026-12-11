@@ -210,10 +210,10 @@ export default function HelpPage() {
                   ),
                 },
                 {
-                  term: '교양 · 자유선택 학점',
+                  term: '기본 블록',
                   detail: (
                     <>
-                      과목 리스트의 학과 필터를 <HelpUi>공통</HelpUi>으로 바꾸고 학점을 눌러요.
+                      과목 리스트에서 <HelpUi>기본 블록</HelpUi>을 누르고 이수구분의 학점을 눌러요.
                     </>
                   ),
                 },

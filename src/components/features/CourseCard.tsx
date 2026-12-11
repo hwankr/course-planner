@@ -12,6 +12,7 @@ import {
   resolveCategory,
   useTooltip,
 } from '@/components/ui';
+import { isCourseBlockCode } from '@/lib/courseBlock';
 import { effectiveGrade, type Grade } from '@/lib/grades';
 import { cn } from '@/lib/utils';
 import { CourseStatusMenu } from './CourseStatusMenu';
@@ -75,6 +76,9 @@ export const COURSE_STATE_CLASS: Record<CourseStatus, { box: string; name: strin
   planned: { box: 'border border-dashed border-control bg-surface', name: 'text-ink-2', status: 'text-ink-2' },
 };
 
+/** 화면에 보이는 과목 코드 — 기본 블록의 코드는 내부 값이라 보이지 않는다 */
+const shownCode = (code: string) => (isCourseBlockCode(code) ? null : code);
+
 /**
  * 과목 블록의 성적 · 읽는 이름 · 말풍선 둘째 줄.
  * 성적은 effectiveGrade(이수 · 미이수는 상태와 맞는 성적, 수강중은 넣은 성적) — 있으면 읽는 이름과 말풍선 끝에 '성적 A+'.
@@ -92,7 +96,7 @@ export function courseCardText(
     .filter(Boolean)
     .join(', ');
   // 말풍선: 첫 줄 전체 이름, 둘째 줄 이수구분 · 코드 · 학과 라벨 · 학점 · 상태 (· 성적) (예전 title 의 나머지 정보)
-  const tooltipDetail = [categoryName, course.code, departmentLabel, `${course.credits}학점`, STATUS_LABELS[status], gradeText]
+  const tooltipDetail = [categoryName, shownCode(course.code), departmentLabel, `${course.credits}학점`, STATUS_LABELS[status], gradeText]
     .filter(Boolean)
     .join(' · ');
   return { grade, groupLabel, tooltipDetail };
@@ -256,7 +260,7 @@ export function CourseCard({
         <span className="inline-flex min-w-0 items-center gap-1 text-[12px] leading-4 text-ink-2">
           {codeCaption}
           <span className="truncate">
-            {course.code} · {course.credits}학점{departmentLabel && <> · {departmentLabel}</>}
+            {[shownCode(course.code), `${course.credits}학점`, departmentLabel].filter(Boolean).join(' · ')}
           </span>
         </span>
       </span>

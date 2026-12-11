@@ -215,7 +215,7 @@ const nameSources: Record<string, string[]> = {
   '과목 추가': [MOBILE_VIEW],
   추가됨: [CATALOG],
   '실행 취소': [PLANNER],
-  공통: [CATALOG],
+  '기본 블록': [CATALOG],
   '커스텀 과목 만들기': [CATALOG],
   '학기 삭제': ['src/components/features/SemesterColumn.tsx'],
   내보내기: [PLANNER],
