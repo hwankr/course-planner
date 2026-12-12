@@ -7,8 +7,9 @@ const barWidth = (percent: number) => `${Math.min(100, Math.max(0, percent))}%`;
 
 /**
  * 인기 과목 한 줄 (Statistics.dc.html · MobileStatistics.dc.html).
- * - ≥1024: 순위 20 · 이수구분 코드 블록 · 과목(이름 15/20 600 + "전공핵심 · 코드 · 학점" 12/16) · 8px 비율 막대 · "38.2% (49명)" 118
- * - <1024: 순위 18 · 코드 블록 · [이름 … 비율] + 6px 막대 (모바일 디자인). 이수구분·코드·학점은 보조기기용 글자로 남긴다.
+ * - ≥1024: 순위 20 · 이수구분 코드 블록 · 과목(이름 15/20 600 + "코드 · 학점" 12/16) · 8px 비율 막대 · "38.2% (49명)" 118
+ * - <1024: 순위 18 · 코드 블록 · [이름 … 비율] + 6px 막대 (모바일 디자인). 코드·학점은 보조기기용 글자로 남긴다.
+ * 이수구분 전체 이름은 코드 블록(title · sr-only)에만 둔다 — 둘째 줄에 또 쓰면 겹쳐 읽힌다.
  * 순위 1–3 은 Ink, 그 밖은 Ink 2. 막대는 Line 바탕 + Accent 채움.
  */
 export function PopularCourseRow({ course, rank }: { course: CourseStat; rank: number }) {
@@ -48,7 +49,7 @@ export function PopularCourseRow({ course, rank }: { course: CourseStat; rank: n
           </span>
         </div>
         <span className="sr-only text-[12px] leading-4 text-ink-2 lg:not-sr-only">
-          {categoryName} · {course.code} · {course.credits}학점
+          {course.code} · {course.credits}학점
         </span>
         <div aria-hidden="true" className="h-1.5 overflow-hidden rounded-[3px] bg-line lg:hidden">
           <div className="h-full rounded-[3px] bg-accent" style={{ width: barWidth(course.percentage) }} />

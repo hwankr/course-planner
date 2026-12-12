@@ -306,7 +306,10 @@ export default function HelpPage() {
           </HelpSection>
 
           <HelpSection id="h-stats" title={helpSectionLabel('h-stats')}>
-            <HelpText>같은 학과 학생들이 많이 담은 과목을 이수구분 · 학기별로 봐요.</HelpText>
+            <HelpText>
+              같은 학과 학생들이 많이 담은 과목을 이수구분 · 학기별로 봐요. 비율은 학과 가입자 중 그 과목을 담은
+              비율이고, 직접 만든 과목은 세지 않아요.
+            </HelpText>
             <HelpFigure
               figure={helpFigures['statistics-popular']}
               mobile={helpFigures['statistics-popular-mobile']}

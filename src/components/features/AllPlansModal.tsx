@@ -6,7 +6,7 @@ import { useAllAnonymousPlans } from '@/hooks/useStatistics';
 import { Button } from '@/components/ui';
 import { PlannerDialog, PlannerDialogBody } from './PlannerDialog';
 import { DialogTitleBar } from './DialogTitleBar';
-import { Loader2, ChevronRight, Info } from 'lucide-react';
+import { Loader2, ChevronRight } from 'lucide-react';
 
 interface AllPlansModalProps {
   isOpen: boolean;
@@ -147,20 +147,11 @@ export function AllPlansModal({ isOpen, onClose, departmentId, fallbackFocus }: 
               )}
 
               {!isError && plansData && plans.length === 0 && (
-                <div className="flex flex-col gap-1 py-12 text-center">
-                  <p className="m-0 text-[15px] font-semibold text-ink">아직 공개된 수강 계획이 없어요</p>
-                  <p className="m-0 text-[13px] leading-[18px] text-ink-2">학과 학생들이 수강 계획을 작성하면 이곳에 익명으로 표시돼요</p>
-                </div>
+                <p className="m-0 py-12 text-center text-[15px] font-semibold text-ink">아직 공개된 수강 계획이 없어요</p>
               )}
             </>
           )}
         </PlannerDialogBody>
-
-        {/* Footer */}
-        <div className="flex shrink-0 items-start gap-1.5 border-t border-line px-5 py-3 text-[12px] leading-4 text-ink-2 md:px-6">
-          <Info aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
-          <p className="m-0">모든 계획은 익명으로 표시되며, 작성자의 개인정보는 포함되지 않아요.</p>
-        </div>
       </PlannerDialog>
 
       {/* 상세는 목록 위에 열린다 (나중에 body 에 붙어 위에 그려지고, 키 입력은 가장 위 대화상자만 받는다) */}

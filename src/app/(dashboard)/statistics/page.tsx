@@ -16,7 +16,7 @@ import { PopularCourseRow } from './_components/PopularCourseRow';
 import { SemesterAverageChart } from './_components/SemesterAverageChart';
 
 // v2 학과 통계 (Statistics.dc.html ≥768 · MobileStatistics.dc.html <768).
-// 데스크톱: 머리(제목 · 학과 · 표본 수 · 갱신) → 인기 과목 패널 | (학기별 평균 막대 · 익명 수강계획 패널).
+// 데스크톱: 머리(제목 · 학과 · 표본 수) → 인기 과목 패널 | (학기별 평균 막대 · 익명 수강계획 패널).
 // 모바일: 설명 → 이수구분 알약 필터(가로 스크롤) → 인기 과목 패널 → 학기별 평균 → 익명 수강계획.
 // 필터·학기·더보기 상태는 이 화면 한 곳에 있고, 배치는 CSS 로만 바꾼다.
 
@@ -33,33 +33,12 @@ const CATEGORY_LABELS: Record<RequirementCategory, string> = {
 const INITIAL_VISIBLE = 8;
 const MORE_STEP = 5;
 
-function formatRelativeTime(date: Date): string {
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffMinutes = Math.floor(diffMs / 60000);
-
-  if (diffMinutes < 1) return '방금 전';
-  if (diffMinutes < 60) return `${diffMinutes}분 전`;
-
-  const diffHours = Math.floor(diffMinutes / 60);
-  if (diffHours < 24) return `${diffHours}시간 전`;
-
-  const diffDays = Math.floor(diffHours / 24);
-  if (diffDays < 30) return `${diffDays}일 전`;
-
-  const diffMonths = Math.floor(diffDays / 30);
-  return `${diffMonths}개월 전`;
-}
-
 /** 패널: 흰 바탕 · 1px Line · 둥글기 16 */
 const PANEL = 'flex min-w-0 flex-col rounded-2xl border border-line bg-surface';
 /** 패널 제목: 모바일 16/24, 데스크톱 17/24 −2% */
 const PANEL_TITLE = 'm-0 text-[16px] leading-6 font-bold text-ink md:text-[17px] md:tracking-[-0.02em]';
-/** 패널 설명: 모바일 13/18, 데스크톱 14/20 */
-const PANEL_CAPTION = 'm-0 mt-1 text-[13px] leading-[18px] text-ink-2 md:text-[14px] md:leading-5';
-/** 목록 아래 줄: 안내 + 오른쪽 글자 버튼 (min 48, 위 1px Line) */
-const PANEL_FOOTER =
-  'flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line py-1.5';
+/** 목록 아래 줄: 오른쪽 글자 버튼 (min 48, 위 1px Line) — 버튼이 있을 때만 그린다 */
+const PANEL_FOOTER = 'flex min-h-12 items-center justify-end border-t border-line py-1.5';
 
 /** 로딩·오류·학과 미설정 등 통계 본문 대신 보여주는 상태 */
 function StatusSection({
@@ -68,7 +47,7 @@ function StatusSection({
   action,
 }: {
   title: string;
-  children: React.ReactNode;
+  children?: React.ReactNode;
   action?: React.ReactNode;
 }) {
   return (
@@ -76,7 +55,7 @@ function StatusSection({
       <PageHeader title="학과 통계" className="pb-0" />
       <section className={cn(PANEL, 'gap-1 px-4 py-4 md:px-6 md:py-5')}>
         <h2 className={PANEL_TITLE}>{title}</h2>
-        <div className="text-[14px] leading-5 text-ink-2">{children}</div>
+        {children && <div className="text-[14px] leading-5 text-ink-2">{children}</div>}
         {action && <div className="pt-3">{action}</div>}
       </section>
     </div>
@@ -130,11 +109,7 @@ export default function StatisticsPage() {
   const errorCode = (statsErrorObj as Error & { code?: string })?.code;
 
   if (errorCode === 'DEPARTMENT_NOT_SET') {
-    return (
-      <StatusSection title="학과를 설정해주세요" action={profileLink}>
-        학과별 수강 통계를 확인하려면 프로필에서 학과를 설정해야 해요.
-      </StatusSection>
-    );
+    return <StatusSection title="학과를 설정해주세요" action={profileLink} />;
   }
 
   if (statsError || !statsData) {
@@ -146,11 +121,7 @@ export default function StatisticsPage() {
   }
 
   if (!statsData.data) {
-    return (
-      <StatusSection title="통계 데이터를 찾을 수 없어요" action={profileLink}>
-        설정된 학과 정보를 확인할 수 없어요. 프로필에서 학과를 다시 설정해주세요.
-      </StatusSection>
-    );
+    return <StatusSection title="설정한 학과를 찾을 수 없어요" action={profileLink} />;
   }
 
   const stats = statsData.data;
@@ -209,11 +180,6 @@ export default function StatisticsPage() {
     setVisibleCount(INITIAL_VISIBLE);
   };
 
-  // 갱신 시각은 실제 값이 있을 때만 붙인다
-  const updatedAt = stats.updatedAt ? new Date(stats.updatedAt) : null;
-  const updatedLabel =
-    updatedAt && !Number.isNaN(updatedAt.getTime()) ? ` · ${formatRelativeTime(updatedAt)} 갱신` : '';
-
   /**
    * 이수구분 알약 필터: 데스크톱은 인기 과목 패널 안(34px), 모바일은 패널 위 가로 스크롤 줄(44px).
    * 모바일 줄은 위아래 안쪽 여백 4px 로 포커스 링(2px + 간격 2px)이 스크롤 상자에 잘리지 않게 하고,
@@ -253,22 +219,14 @@ export default function StatisticsPage() {
     <div className="flex flex-col gap-3 md:gap-5">
       <PageHeader
         title="학과 통계"
-        description={
-          <>
-            {stats.departmentName}
-            <span className="max-md:hidden"> 학생들이 많이 듣는 과목</span> · {stats.totalStudents}명의 학생 데이터 기반
-            {updatedLabel}
-          </>
-        }
+        description={`${stats.departmentName} · 가입자 ${stats.totalStudents}명`}
         className="pb-0 max-md:px-1"
       />
 
       {/* Guest Login Recommendation */}
       {isGuest && (
         <Notice tone="accent" size="md" className="flex flex-wrap items-center gap-x-1 gap-y-0 py-1.5 max-md:py-1">
-          <span className="mr-2 py-1.5">
-            로그인하면 나의 수강 계획이 통계에 반영되어, 같은 학과 학생들이 더 정확한 데이터를 참고할 수 있어요.
-          </span>
+          <span className="mr-2 py-1.5">로그인 후 저장한 계획이 통계에 반영돼요</span>
           <span className="-ml-2.5 flex items-center">
             <Button variant="textPrimary" size="sm" onClick={loginWithGoogle} className="max-md:h-11">
               구글로 로그인
@@ -323,10 +281,7 @@ export default function StatisticsPage() {
           {filteredCourses.length === 0 ? (
             <div className="border-t border-line px-4 py-[18px] text-[14px] leading-5 text-ink-2 md:px-0">
               {stats.courseStats.length === 0 ? (
-                <>
-                  <p className="m-0 font-semibold text-ink">아직 수강 계획 데이터가 없어요</p>
-                  <p className="m-0 mt-0.5">학과 학생들이 수강 계획을 작성하면 이곳에 인기 과목이 표시돼요</p>
-                </>
+                <p className="m-0 font-semibold text-ink">아직 집계된 과목이 없어요</p>
               ) : (
                 <p className="m-0">해당 조건에 맞는 과목이 없어요.</p>
               )}
@@ -339,11 +294,8 @@ export default function StatisticsPage() {
             </ol>
           )}
 
-          <div className={cn(PANEL_FOOTER, 'px-4 md:px-0')}>
-            <span className="text-[13px] leading-[18px] text-ink-2">
-              해당 학과 전체 가입자 중 비율이에요 (빈 계획 포함) · 직접 추가한 과목은 빼고 공식 교과목만 집계해요
-            </span>
-            {filteredCourses.length > INITIAL_VISIBLE && (
+          {filteredCourses.length > INITIAL_VISIBLE && (
+            <div className={cn(PANEL_FOOTER, 'px-4 md:px-0')}>
               <Button
                 variant="textPrimary"
                 size="sm"
@@ -356,17 +308,16 @@ export default function StatisticsPage() {
               >
                 {remainingCount > 0 ? `${Math.min(MORE_STEP, remainingCount)}개 더보기` : '접기'}
               </Button>
-            )}
-          </div>
+            </div>
+          )}
         </section>
 
         <div className="flex min-w-0 flex-col gap-3 md:flex-[2_1_480px] md:flex-row md:flex-wrap md:items-start md:gap-5">
           {/* Semester Distribution */}
           <section aria-labelledby="avg-title" className={cn(PANEL, 'px-4 pt-3.5 pb-4 md:flex-[1_1_400px] md:px-6 md:py-5')}>
-            <h2 id="avg-title" className={PANEL_TITLE}>
-              학기별 평균 수강 현황
+            <h2 id="avg-title" className={cn(PANEL_TITLE, 'mb-4')}>
+              학기별 평균 수강 학점
             </h2>
-            <p className={cn(PANEL_CAPTION, 'mb-4')}>같은 학과 학생들의 학기별 평균 수강 과목 수와 학점이에요</p>
             {stats.semesterDistribution.length === 0 ? (
               <p className="m-0 border-t border-line pt-3.5 text-[14px] leading-5 text-ink-2">
                 아직 집계된 학기가 없어요.
@@ -378,25 +329,19 @@ export default function StatisticsPage() {
 
           {/* Anonymous Plans */}
           <section aria-labelledby="anon-title" className={cn(PANEL, 'px-4 pt-3.5 pb-1 md:flex-[1_1_400px] md:px-6 md:pt-5 md:pb-2')}>
-            <h2 id="anon-title" className={PANEL_TITLE}>
+            <h2 id="anon-title" className={cn(PANEL_TITLE, 'mb-3')}>
               익명 수강계획 열람
             </h2>
-            <p className={cn(PANEL_CAPTION, 'mb-3')}>같은 학과 학생들의 수강 계획을 참고하세요</p>
 
             {isGuest ? (
               <div className="flex flex-col gap-1 border-t border-line pt-3.5 pb-3">
-                <p className="m-0 text-[15px] leading-5 font-semibold text-ink">
-                  로그인하면 다른 학생들의 수강 계획을 열람할 수 있어요
-                </p>
-                <p className="m-0 text-[14px] leading-5 text-ink-2">
-                  회원가입 후 나의 계획을 등록하면, 같은 학과 학생들의 익명 수강 계획도 참고할 수 있어요.
-                </p>
+                <p className="m-0 text-[15px] leading-5 font-semibold text-ink">로그인하면 볼 수 있어요</p>
                 <div className="flex flex-wrap items-center gap-2 pt-3">
                   <Button onClick={loginWithGoogle} className="max-md:h-11">
                     구글로 로그인
                   </Button>
                   <Link href="/register" className={cn(buttonVariants({ variant: 'outline' }), 'max-md:h-11')}>
-                    회원가입하기
+                    회원가입
                   </Link>
                 </div>
               </div>
@@ -423,10 +368,9 @@ export default function StatisticsPage() {
                 </Button>
               </div>
             ) : plans.length === 0 ? (
-              <div className="border-t border-line pt-3.5 pb-3 text-[14px] leading-5 text-ink-2">
-                <p className="m-0 font-semibold text-ink">아직 공개된 수강 계획이 없어요</p>
-                <p className="m-0 mt-0.5">학과 학생들이 수강 계획을 작성하면 이곳에 익명으로 표시돼요</p>
-              </div>
+              <p className="m-0 border-t border-line pt-3.5 pb-3 text-[14px] leading-5 font-semibold text-ink">
+                아직 공개된 수강 계획이 없어요
+              </p>
             ) : (
               <>
                 <ul className="m-0 flex list-none flex-col p-0" data-anon-plan-list>
@@ -440,7 +384,7 @@ export default function StatisticsPage() {
                         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                           <span className="text-[15px] leading-5 font-semibold text-ink">계획 {index + 1}</span>
                           <span className="text-[12px] leading-4 text-ink-2">
-                            {plan.semesterCount}학기 계획 · {plan.totalCourses}과목 · {plan.totalCredits}학점
+                            {plan.semesterCount}개 학기 · {plan.totalCourses}과목 · {plan.totalCredits}학점
                           </span>
                         </span>
                         <span className="inline-flex shrink-0 items-center gap-0.5 text-[13px] font-semibold text-accent">
@@ -452,9 +396,8 @@ export default function StatisticsPage() {
                   ))}
                 </ul>
 
-                <div className={PANEL_FOOTER}>
-                  <span className="text-[13px] leading-[18px] text-ink-2">모든 계획은 익명으로 표시돼요</span>
-                  {plansData && plansData.total > 3 && (
+                {plansData && plansData.total > 3 && (
+                  <div className={PANEL_FOOTER}>
                     <Button
                       variant="textPrimary"
                       size="sm"
@@ -465,8 +408,8 @@ export default function StatisticsPage() {
                       전체 {plansData.total}개 수강계획 보기
                       <ChevronRight aria-hidden="true" className="h-4 w-4" />
                     </Button>
-                  )}
-                </div>
+                  </div>
+                )}
               </>
             )}
           </section>

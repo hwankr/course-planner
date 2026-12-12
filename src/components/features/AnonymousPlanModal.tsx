@@ -6,7 +6,7 @@ import { useAnonymousPlanDetail } from '@/hooks/useStatistics';
 import { PlannerDialog, PlannerDialogBody } from './PlannerDialog';
 import { DialogTitleBar } from './DialogTitleBar';
 import { Button, CATEGORY_CODES, CATEGORY_NAMES, CATEGORY_ORDER, CategoryDot, resolveCategory } from '@/components/ui';
-import { AlertCircle, Loader2, Info } from 'lucide-react';
+import { AlertCircle, Loader2 } from 'lucide-react';
 
 interface AnonymousPlanModalProps {
   isOpen: boolean;
@@ -156,12 +156,6 @@ export function AnonymousPlanModal({
           </div>
         )}
       </PlannerDialogBody>
-
-      {/* Footer - Privacy Notice */}
-      <div className="flex shrink-0 items-start gap-1.5 border-t border-line px-5 py-3 text-[12px] leading-4 text-ink-2 md:px-6">
-        <Info aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
-        <p className="m-0">이 계획은 익명으로 공유되며, 작성자의 개인정보는 포함되지 않아요.</p>
-      </div>
     </PlannerDialog>
   );
 }
