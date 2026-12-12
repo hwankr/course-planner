@@ -673,7 +673,7 @@ test('anonymous department plans carry no grade (the detail picks its fields)', 
     ] },
     { year: 1, term: 'fall', courses: [{ code: 'C2', name: '과목 2', credits: 3, category: 'major_elective' }] },
   ]);
-  const list = await statisticsService.getAnonymousPlans(departmentId, 'someone-else', 1, 10);
+  const list = await statisticsService.getAnonymousPlans(departmentId, 1, 10);
   assert.deepEqual(list.plans, [{ anonymousId, totalCredits: 9, totalCourses: 3, semesterCount: 2 }]);
   assert.doesNotMatch(JSON.stringify({ detail, list }), /"grade"|"status"|"noCredit"|A\+|"B0"/);
 });

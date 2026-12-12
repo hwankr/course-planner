@@ -12,7 +12,6 @@ interface AnonymousPlanModalProps {
   isOpen: boolean;
   onClose: () => void;
   anonymousId: string | null;
-  departmentId?: string;
   planNumber: number;
   /** 연 버튼이 사라졌을 때(목록 갱신 등) 포커스를 돌려줄 대상 선택자, 앞에 있는 것부터 */
   fallbackFocus?: readonly string[];
@@ -29,13 +28,12 @@ export function AnonymousPlanModal({
   isOpen,
   onClose,
   anonymousId,
-  departmentId,
   planNumber,
   fallbackFocus,
 }: AnonymousPlanModalProps) {
   const titleId = useId();
   const descId = useId();
-  const { data, isLoading, isError, error, refetch, isFetching } = useAnonymousPlanDetail(isOpen ? anonymousId : null, departmentId);
+  const { data, isLoading, isError, error, refetch, isFetching } = useAnonymousPlanDetail(isOpen ? anonymousId : null);
   const isNotFound = isError && error?.status === 404;
 
   // 열려 있는 동안 뒤 화면 스크롤을 막는다

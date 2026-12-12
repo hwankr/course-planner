@@ -75,14 +75,21 @@ export default function StatisticsPage() {
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [isAllPlansModalOpen, setIsAllPlansModalOpen] = useState(false);
 
-  const { isGuest, loginWithGoogle } = useAuth();
+  const { isGuest, isAuthenticated, isLoading: authLoading, loginWithGoogle } = useAuth();
   // 이수구분 필터는 모바일(패널 위 줄)과 데스크톱(패널 안)에 따로 놓인다 — 폭 전환 때 같은 칩으로 포커스를 옮긴다
   useLayoutTwinFocus();
   const guestDepartmentId = useGuestProfileStore((s) => s.departmentId);
   const effectiveDepartmentId = isGuest ? (guestDepartmentId || undefined) : undefined;
+  // 익명 수강계획은 회원 전용이다 — 로그인이 확인된 뒤에만 요청하고, 학과는 서버가 세션에서 정한다
+  const isMember = isAuthenticated && !isGuest;
 
   const { data: statsData, isLoading: statsLoading, isError: statsError, error: statsErrorObj } = useDepartmentStats(effectiveDepartmentId);
-  const { data: plansData, isLoading: plansLoading, isError: plansError, refetch: refetchPlans, isFetching: plansFetching } = useAnonymousPlans(effectiveDepartmentId, 1, 3, !isGuest);
+  const {
+    data: plansData, isLoading: plansLoading, isError: plansError, error: plansErrorObj,
+    refetch: refetchPlans, isFetching: plansFetching,
+  } = useAnonymousPlans(1, 3, isMember);
+  // 로그인 안내: 비회원 모드 · 로그인하지 않음(세션 확인이 끝난 뒤) · 세션이 풀려 목록이 401
+  const plansNeedLogin = isGuest || (!authLoading && !isAuthenticated) || (plansError && plansErrorObj?.status === 401);
 
   // Error handling - MUST be checked FIRST
   if (statsLoading) {
@@ -333,7 +340,7 @@ export default function StatisticsPage() {
               익명 수강계획 열람
             </h2>
 
-            {isGuest ? (
+            {plansNeedLogin ? (
               <div className="flex flex-col gap-1 border-t border-line pt-3.5 pb-3">
                 <p className="m-0 text-[15px] leading-5 font-semibold text-ink">로그인하면 볼 수 있어요</p>
                 <div className="flex flex-wrap items-center gap-2 pt-3">
@@ -345,7 +352,7 @@ export default function StatisticsPage() {
                   </Link>
                 </div>
               </div>
-            ) : plansLoading ? (
+            ) : authLoading || plansLoading ? (
               <div className="flex flex-col" role="status" aria-label="수강계획을 불러오는 중">
                 {Array.from({ length: 3 }).map((_, i) => (
                   <div key={i} className="flex min-h-[72px] items-center gap-4 border-t border-line">
@@ -417,23 +424,21 @@ export default function StatisticsPage() {
       </div>
 
       {/* Anonymous Plan Detail Modal */}
-      {!isGuest && selectedPlanId && (
+      {isMember && selectedPlanId && (
         <AnonymousPlanModal
           isOpen={true}
           anonymousId={selectedPlanId}
           planNumber={(plansData?.plans.findIndex((plan) => plan.anonymousId === selectedPlanId) ?? -1) + 1}
-          departmentId={effectiveDepartmentId}
           onClose={() => setSelectedPlanId(null)}
           fallbackFocus={['[data-anon-plan-list] button', '[data-anon-plan-all]']}
         />
       )}
 
       {/* All Plans Modal */}
-      {!isGuest && isAllPlansModalOpen && (
+      {isMember && isAllPlansModalOpen && (
         <AllPlansModal
           isOpen={isAllPlansModalOpen}
           onClose={() => setIsAllPlansModalOpen(false)}
-          departmentId={effectiveDepartmentId}
           fallbackFocus={['[data-anon-plan-all]', '[data-anon-plan-list] button']}
         />
       )}

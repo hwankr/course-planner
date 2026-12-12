@@ -31,7 +31,7 @@ type ReadOnlyCourse = ReadOnlySemesterColumnProps['semester']['courses'][number]
 const TOUCH_HOLD_MS = 400;
 
 /**
- * 다른 사람 계획 보기용 학기 (조작 없음). 수강 계획 화면의 학기 패널 · 과목 블록/행과 같은 모양을 같은 공용 조각
+ * 익명 계획 열람용 학기 (조작 없음). 수강 계획 화면의 학기 패널 · 과목 블록/행과 같은 모양을 같은 공용 조각
  * (CategoryDot · 이수구분 약어 글자색)으로 조립한다.
  * - md 이상: Main 학기 패널 — 머리 "1학기" 14/20 + "N학점" 12/16, 과목 블록(흰 바탕 · 둥글기 8 · 높이 48,
  *   이름 13/16 600 한 줄 + …, "● 약어 · 학점")

@@ -2,8 +2,8 @@
  * @api-separable
  * @endpoint GET /api/statistics/anonymous-plans/:anonymousId
  * @service statisticsService.getAnonymousPlanDetail
- * @access public (with departmentId param) | authenticated
- * @migration-notes Express 변환 시: 인증 미들웨어를 optional로 설정, departmentId query param으로 게스트 접근 허용
+ * @access authenticated
+ * @migration-notes Express 변환 시: 인증 미들웨어 필수, 학과는 토큰의 department 를 쓴다 (departmentId query param 없음)
  */
 
 import { NextResponse } from 'next/server';
@@ -16,13 +16,18 @@ interface RouteParams {
   params: Promise<{ anonymousId: string }>;
 }
 
-export async function GET(request: Request, { params }: RouteParams) {
+export async function GET(_request: Request, { params }: RouteParams) {
   try {
     const session = await getServerSession(authOptions);
-    const { searchParams } = new URL(request.url);
+    if (!session) {
+      return NextResponse.json(
+        { success: false, error: '로그인이 필요해요.' },
+        { status: 401 }
+      );
+    }
 
-    // Allow guest access with departmentId query param
-    const departmentId = searchParams.get('departmentId') || session?.user?.department;
+    // 같은 학과 회원만 본다 — 학과는 세션의 값만 쓴다
+    const departmentId = session.user.department;
 
     if (!departmentId) {
       return NextResponse.json(

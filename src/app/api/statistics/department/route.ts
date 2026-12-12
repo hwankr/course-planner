@@ -32,10 +32,7 @@ export async function GET(request: Request) {
       );
     }
 
-    const stats = await statisticsService.getDepartmentCourseStats(
-      departmentId,
-      session?.user?.id
-    );
+    const stats = await statisticsService.getDepartmentCourseStats(departmentId);
 
     if (!stats) {
       return NextResponse.json({

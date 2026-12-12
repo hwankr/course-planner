@@ -11,7 +11,6 @@ import { Loader2, ChevronRight } from 'lucide-react';
 interface AllPlansModalProps {
   isOpen: boolean;
   onClose: () => void;
-  departmentId?: string;
   /** 연 버튼이 사라졌을 때 포커스를 돌려줄 대상 선택자, 앞에 있는 것부터 */
   fallbackFocus?: readonly string[];
 }
@@ -20,7 +19,7 @@ interface AllPlansModalProps {
  * 익명 수강계획 전체 보기 (v2 대화상자 틀: PlannerDialog — body 포털, Tab 순환, Escape · ✕ · 바깥 클릭으로 닫힘,
  * 닫힌 뒤 연 버튼으로 포커스 복귀). 행을 누르면 상세(AnonymousPlanModal)가 위에 열리고, 그동안 Escape 는 상세만 닫는다.
  */
-export function AllPlansModal({ isOpen, onClose, departmentId, fallbackFocus }: AllPlansModalProps) {
+export function AllPlansModal({ isOpen, onClose, fallbackFocus }: AllPlansModalProps) {
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const titleId = useId();
   const descId = useId();
@@ -28,7 +27,7 @@ export function AllPlansModal({ isOpen, onClose, departmentId, fallbackFocus }: 
   const {
     data: plansData, isLoading: plansLoading, isError, refetch,
     fetchNextPage, hasNextPage, isFetching, isFetchingNextPage, isFetchNextPageError,
-  } = useAllAnonymousPlans(departmentId, isOpen);
+  } = useAllAnonymousPlans(isOpen);
   const plans = plansData?.pages.flatMap((page) => page.plans) ?? [];
   const total = plansData?.pages[0]?.total;
 
@@ -160,7 +159,6 @@ export function AllPlansModal({ isOpen, onClose, departmentId, fallbackFocus }: 
           isOpen={true}
           anonymousId={selectedPlanId}
           planNumber={plans.findIndex((plan) => plan.anonymousId === selectedPlanId) + 1}
-          departmentId={departmentId}
           onClose={() => setSelectedPlanId(null)}
           fallbackFocus={['[data-anon-plan-list] button']}
         />

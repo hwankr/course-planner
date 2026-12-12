@@ -22,11 +22,19 @@ export const statisticsKeys = {
   all: ['statistics'] as const,
   department: (departmentId?: string) =>
     [...statisticsKeys.all, 'department', departmentId] as const,
-  plans: (departmentId?: string, page: number = 1, limit: number = 10) =>
-    [...statisticsKeys.all, 'plans', departmentId, { page, limit }] as const,
-  planDetail: (anonymousId: string, departmentId?: string) =>
-    [...statisticsKeys.all, 'plan', anonymousId, departmentId] as const,
+  // 익명 계획은 로그인한 회원의 학과(세션)로만 열린다 — 키에 학과가 없다
+  plans: (page: number = 1, limit: number = 10) =>
+    [...statisticsKeys.all, 'plans', { page, limit }] as const,
+  allPlans: (limit: number) =>
+    [...statisticsKeys.all, 'plans', 'infinite', limit] as const,
+  planDetail: (anonymousId: string) =>
+    [...statisticsKeys.all, 'plan', anonymousId] as const,
 };
+
+/** 로그인이 풀린 요청(401)과 없는 계획(404)은 다시 보내도 같다 */
+const retryUnlessStatus = (...statuses: number[]) =>
+  (failureCount: number, error: StatisticsError) =>
+    !statuses.includes(error?.status ?? 0) && failureCount < 3;
 
 // ============================================
 // Fetch Functions
@@ -50,7 +58,6 @@ async function fetchDepartmentStats(
 }
 
 async function fetchAnonymousPlans(
-  departmentId?: string,
   page: number = 1,
   limit: number = 10
 ): Promise<{
@@ -60,9 +67,6 @@ async function fetchAnonymousPlans(
   limit: number;
 }> {
   const params = new URLSearchParams({ page: String(page), limit: String(limit) });
-  if (departmentId) {
-    params.append('departmentId', departmentId);
-  }
   const response = await fetch(
     `/api/statistics/anonymous-plans?${params.toString()}`
   );
@@ -76,6 +80,7 @@ async function fetchAnonymousPlans(
   if (!response.ok) {
     const error: StatisticsError = new Error(result.error || 'Failed to fetch anonymous plans') as StatisticsError;
     error.code = result.code;
+    error.status = response.status;
     throw error;
   }
 
@@ -87,12 +92,10 @@ async function fetchAnonymousPlans(
 }
 
 async function fetchAnonymousPlanDetail(
-  anonymousId: string,
-  departmentId?: string
+  anonymousId: string
 ): Promise<AnonymousPlanDetail> {
-  const params = departmentId ? `?departmentId=${departmentId}` : '';
   const response = await fetch(
-    `/api/statistics/anonymous-plans/${anonymousId}${params}`
+    `/api/statistics/anonymous-plans/${anonymousId}`
   );
   const result: ApiResponse<AnonymousPlanDetail> = await response.json();
 
@@ -122,13 +125,14 @@ export function useDepartmentStats(departmentId?: string) {
 }
 
 /**
- * 같은 학과 익명 계획 목록 (offset 기반 페이지네이션)
+ * 같은 학과 익명 계획 목록 (offset 기반 페이지네이션) — 회원 전용, 학과는 서버가 세션에서 정한다
  */
-export function useAnonymousPlans(departmentId?: string, page: number = 1, limit: number = 10, enabled: boolean = true) {
+export function useAnonymousPlans(page: number = 1, limit: number = 10, enabled: boolean = true) {
   return useQuery({
-    queryKey: statisticsKeys.plans(departmentId, page, limit),
-    queryFn: () => fetchAnonymousPlans(departmentId, page, limit),
+    queryKey: statisticsKeys.plans(page, limit),
+    queryFn: () => fetchAnonymousPlans(page, limit),
     enabled,
+    retry: retryUnlessStatus(401),
     staleTime: 5 * 60 * 1000,
     gcTime: 10 * 60 * 1000,
     placeholderData: (previousData) => previousData,  // keepPreviousData equivalent in v5
@@ -136,17 +140,18 @@ export function useAnonymousPlans(departmentId?: string, page: number = 1, limit
 }
 
 /** 전체 보기에서는 이미 읽은 페이지를 유지하며 다음 페이지를 덧붙인다. */
-export function useAllAnonymousPlans(departmentId?: string, enabled: boolean = true) {
+export function useAllAnonymousPlans(enabled: boolean = true) {
   const limit = 9;
   return useInfiniteQuery({
-    queryKey: [...statisticsKeys.all, 'plans', 'infinite', departmentId, limit],
-    queryFn: ({ pageParam }) => fetchAnonymousPlans(departmentId, pageParam, limit),
+    queryKey: statisticsKeys.allPlans(limit),
+    queryFn: ({ pageParam }) => fetchAnonymousPlans(pageParam, limit),
     initialPageParam: 1,
     getNextPageParam: (lastPage) =>
       lastPage.plans.length > 0 && lastPage.page * lastPage.limit < lastPage.total
         ? lastPage.page + 1
         : undefined,
     enabled,
+    retry: retryUnlessStatus(401),
     staleTime: 5 * 60 * 1000,
     gcTime: 10 * 60 * 1000,
   });
@@ -156,24 +161,21 @@ export function useAllAnonymousPlans(departmentId?: string, enabled: boolean = t
  * 익명 계획 상세 조회
  * - 404 시 plans 목록 자동 invalidate
  */
-export function useAnonymousPlanDetail(anonymousId: string | null, departmentId?: string) {
+export function useAnonymousPlanDetail(anonymousId: string | null) {
   const queryClient = useQueryClient();
 
   return useQuery({
-    queryKey: statisticsKeys.planDetail(anonymousId || '', departmentId),
-    queryFn: () => fetchAnonymousPlanDetail(anonymousId!, departmentId),
+    queryKey: statisticsKeys.planDetail(anonymousId || ''),
+    queryFn: () => fetchAnonymousPlanDetail(anonymousId!),
     enabled: !!anonymousId,
     staleTime: 10 * 60 * 1000,
     gcTime: 30 * 60 * 1000,
-    retry: (failureCount, error: StatisticsError) => {
-      // Don't retry on 404 (stale anonymousId)
-      if (error?.status === 404) return false;
-      return failureCount < 3;
-    },
+    // 404 (stale anonymousId) · 401 은 다시 보내지 않는다
+    retry: retryUnlessStatus(401, 404),
     meta: {
       onError: (error: StatisticsError) => {
         if (error?.status === 404) {
-          // Invalidate plans list to get fresh anonymousIds
+          // 첫 쪽 목록 · 전체 보기(둘 다 'plans' 아래)를 다시 받아 새 anonymousId 를 쓴다
           queryClient.invalidateQueries({ queryKey: [...statisticsKeys.all, 'plans'] });
         }
       },

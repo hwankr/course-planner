@@ -37,9 +37,7 @@ interface PlansCache {
  * 학과별 과목 수강 통계 조회
  */
 async function getDepartmentCourseStats(
-  departmentId: string,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  _excludeUserId?: string
+  departmentId: string
 ): Promise<DepartmentCourseStats | null> {
   const cacheKey = `dept-stats:${departmentId}`;
   const cached = statsCache.get<DepartmentCourseStats>(cacheKey);
@@ -58,7 +56,7 @@ async function getDepartmentCourseStats(
   const department = await Department.findById(departmentId).lean();
   if (!department) return null;
 
-  // 4. Course statistics aggregation pipeline
+  // 3. Course statistics aggregation pipeline
   const courseStatsRaw = await Plan.aggregate([
     { $match: { user: { $in: userIds } } },
     { $unwind: '$semesters' },
@@ -151,7 +149,7 @@ async function getDepartmentCourseStats(
     ),
   }));
 
-  // 5. Semester distribution aggregation
+  // 4. Semester distribution aggregation
   const semesterDistRaw = await Plan.aggregate([
     { $match: { user: { $in: userIds } } },
     { $unwind: '$semesters' },
@@ -236,7 +234,6 @@ async function getDepartmentCourseStats(
  */
 async function getAnonymousPlans(
   departmentId: string,
-  excludeUserId: string,
   page: number,
   limit: number
 ): Promise<{ plans: AnonymousPlanSummary[]; total: number; page: number; limit: number }> {
@@ -246,7 +243,7 @@ async function getAnonymousPlans(
   if (!cached) {
     await connectDB();
 
-    // Get all userIds in department (excluding self)
+    // Get all userIds in department (the requester included)
     const users = await User.find(
       { department: departmentId },
       { _id: 1 }
@@ -307,7 +304,6 @@ async function getAnonymousPlans(
     statsCache.set(cacheKey, cached, PLANS_TTL);
   }
 
-  // Filter out self (if in cached data — self might be in cache from another user's request)
   // Apply offset-based pagination
   const start = (page - 1) * limit;
   const paginatedPlans = cached.plans.slice(start, start + limit);

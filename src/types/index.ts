@@ -406,7 +406,7 @@ export interface CourseStat {
   credits: number;
   category: string;
   studentCount: number;    // 고유 학생 수
-  percentage: number;      // studentCount / totalStudents * 100 (계획 작성 학생 대비)
+  percentage: number;      // studentCount / totalStudents * 100 (학과 가입자 대비 — 계획이 없는 가입자도 분모에 든다)
   /** 이 과목이 계획에 포함된 학기 목록 (학기 필터용) */
   semesters: Array<{ year: number; term: string }>;
 }
