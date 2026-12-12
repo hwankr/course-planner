@@ -317,8 +317,8 @@ export default function HelpPage() {
               caption="인기 과목"
             />
             <HelpText className="mt-5">
-              회원은 <HelpUi>익명 수강계획 열람</HelpUi>에서 다른 학생의 학기별 계획을 볼 수 있어요. 내 계획도 이름
-              없이 통계에 들어가요.
+              회원은 <HelpUi>익명 수강계획 열람</HelpUi>에서 같은 학과 학생의 학기별 계획을 볼 수 있어요. 내 계획도
+              이름 · 성적 없이 통계와 이 목록에 들어가요.
             </HelpText>
           </HelpSection>
 
