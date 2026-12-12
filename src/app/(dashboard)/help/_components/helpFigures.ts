@@ -29,10 +29,10 @@ export const helpFigures = {
   'plan-add': {
     src: '/help/plan-add.png',
     width: 2064,
-    height: 902,
+    height: 950,
     marks: [
-      { n: 1, x: 36.53, y: 24.61, w: 30.81, h: 10.2, badge: 'tl' },
-      { n: 2, x: 95.35, y: 66.41, w: 3.1, h: 7.1, badge: 'tr' },
+      { n: 1, x: 36.53, y: 23.37, w: 30.81, h: 9.68, badge: 'tl' },
+      { n: 2, x: 95.35, y: 68.11, w: 3.1, h: 6.74, badge: 'tr' },
     ],
   },
   'plan-add-mobile': {
@@ -81,13 +81,13 @@ export const helpFigures = {
   'statistics-popular': {
     src: '/help/statistics-popular.png',
     width: 2032,
-    height: 1372,
+    height: 1276,
     marks: [],
   },
   'statistics-popular-mobile': {
     src: '/help/statistics-popular-mobile.png',
     width: 780,
-    height: 1274,
+    height: 1176,
     marks: [],
   },
 } satisfies Record<string, HelpFigureData>;
